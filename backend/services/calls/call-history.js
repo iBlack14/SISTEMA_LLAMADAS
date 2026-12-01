@@ -4,6 +4,19 @@ import { collectReportAttempts } from "../reports/report-attempts.js";
 const dateFormatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit"
 });
+const formattedDateCache = new Map();
+function formatReportDate(startedAt, time) {
+  if (!Number.isFinite(time)) return "";
+  const key = String(startedAt || "");
+  if (key && formattedDateCache.has(key)) return formattedDateCache.get(key);
+  const formatted = dateFormatter.format(new Date(time));
+  if (key) {
+    if (formattedDateCache.size > 10000) formattedDateCache.clear();
+    formattedDateCache.set(key, formatted);
+  }
+  return formatted;
+}
+const archiveAttemptsCache = new WeakMap();
 const text = value => String(value ?? "");
 const seconds = (from, to) => from && to
   ? Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000)) || 0 : 0;
@@ -41,7 +54,7 @@ export function collectCallAttempts(session) {
       campaignId: row.campaignId || rows.get(attemptId)?.campaignId || campaignId,
       shiftId: row.shiftId || (inShift ? shift.id : "") || "",
       shiftLabel: row.shiftLabel || (inShift ? shift.label : "") || "",
-      reportDate: Number.isFinite(time) ? dateFormatter.format(new Date(time)) : row.reportDate || "",
+      reportDate: Number.isFinite(time) ? formatReportDate(row.startedAt, time) : row.reportDate || "",
       durationSeconds: Number(row.durationSeconds || 0),
       waitingSeconds: seconds(row.startedAt, row.answeredAt || row.endedAt),
       totalSeconds: seconds(row.startedAt, row.endedAt),
@@ -50,7 +63,38 @@ export function collectCallAttempts(session) {
     };
     rows.set(attemptId, mergeAttempt(rows.get(attemptId), normalized));
   };
-  for (const archive of session.reportArchive || []) for (const row of archive.history || []) add(row, archive.id);
+  for (const archive of session.reportArchive || []) {
+    const history = archive.history || [];
+    const sig = `${archive.id || ""}:${history.length}:${history.at(-1)?.endedAt || ""}`;
+    let cached = archiveAttemptsCache.get(archive);
+    if (!cached || cached.sig !== sig) {
+      const normalizedRows = [];
+      for (const row of history) {
+        if (!row.startedAt && !row.endedAt) continue;
+        const time = Date.parse(row.startedAt);
+        const attemptId = stableAttemptId(row);
+        const inShift = shift && Number.isFinite(time) && time >= Date.parse(shift.startedAt) &&
+          (!shift.endedAt || time <= Date.parse(shift.endedAt));
+        normalizedRows.push({
+          ...row, attemptId,
+          campaignId: row.campaignId || archive.id || "",
+          shiftId: row.shiftId || (inShift ? shift.id : "") || "",
+          shiftLabel: row.shiftLabel || (inShift ? shift.label : "") || "",
+          reportDate: Number.isFinite(time) ? formatReportDate(row.startedAt, time) : row.reportDate || "",
+          durationSeconds: Number(row.durationSeconds || 0),
+          waitingSeconds: seconds(row.startedAt, row.answeredAt || row.endedAt),
+          totalSeconds: seconds(row.startedAt, row.endedAt),
+          technicalResult: row.technicalResult || "",
+          disposition: row.disposition || ""
+        });
+      }
+      cached = { sig, rows: normalizedRows };
+      archiveAttemptsCache.set(archive, cached);
+    }
+    for (const normalized of cached.rows) {
+      rows.set(normalized.attemptId, mergeAttempt(rows.get(normalized.attemptId), normalized));
+    }
+  }
   // Contact attemptHistory also contains live attempts, not just completed calls.
   for (const contact of campaign.contacts || []) {
     for (const attempt of contact.attemptHistory || []) add({

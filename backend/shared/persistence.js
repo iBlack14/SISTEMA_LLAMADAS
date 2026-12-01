@@ -36,8 +36,9 @@ function encodeSessionState(data) {
 // Large, frequently rewritten collections stay in memory for the existing
 // services/API, but are stored as independently updated MySQL rows.
 const SHIFT_HISTORY_ENTITY_TYPES = new Set(["shift_history", "shift_report", "shift_unfinished"]);
+const REPORT_ARCHIVE_ENTITY_TYPES = ["report_archive", "archive_contact", "archive_attempt"];
 
-export function splitSessionData(session = {}, { preserveShiftHistory = false, lazyShiftDetails = false } = {}) {
+export function splitSessionData(session = {}, { preserveShiftHistory = false, preserveReportArchive = false, lazyShiftDetails = false } = {}) {
   const data = { ...session };
   delete data.dashboardSocketId; delete data.phoneSocketId; delete data.activePhoneSocketId; delete data.workerCursor;
   delete data.contactBook;
@@ -85,7 +86,7 @@ export function splitSessionData(session = {}, { preserveShiftHistory = false, l
     }
     delete shift.history;
   }
-  for (const [position, archive] of (data.reportArchive || []).entries()) {
+  for (const [position, archive] of (preserveReportArchive ? [] : (data.reportArchive || []).entries())) {
     const copy = { ...archive }; delete copy.contacts; delete copy.history;
     add("report_archive", archive.id || position, position, copy);
     for (const [i, contact] of (archive.contacts || []).entries()) add("archive_contact", `${archive.id}:${contact.id || i}`, position * 100000 + i, { archiveId: archive.id, contact });
@@ -214,6 +215,7 @@ this.env = env;
     this.sessionEntityCache = new Map();
     this.sessionEntityTypesBySession = new Map();
     this.shiftHistorySourceRefs = new Map();
+    this.reportArchiveSignatures = new Map();
     this.lastSnapshot = {};
     this.lastError = "";
     this.storageFailed = false;
@@ -275,9 +277,23 @@ this.env = env;
   remember(code, incoming, dirty = true) {
     const key = keyOf(code, incoming);
     const previous = this.records.get(key);
-    const row = mergeAttempt(previous?.row, incoming);
-    if (JSON.stringify(previous?.row) !== JSON.stringify(row)) {
-      this.records.set(key, { code, row });
+    const prevRow = previous?.row;
+    if (
+      prevRow?.endedAt
+      && incoming.endedAt === prevRow.endedAt
+      && (incoming.startedAt || "") === (prevRow.startedAt || "")
+      && (incoming.answeredAt || "") === (prevRow.answeredAt || "")
+      && (incoming.technicalResult || "") === (prevRow.technicalResult || "")
+      && (incoming.disposition || "") === (prevRow.disposition || "")
+      && Number(incoming.durationSeconds || 0) === Number(prevRow.durationSeconds || 0)
+    ) {
+      return;
+    }
+    const row = mergeAttempt(prevRow, incoming);
+    const serialized = JSON.stringify(row);
+    const prevSerialized = previous?.serialized ?? (prevRow ? JSON.stringify(prevRow) : "");
+    if (prevSerialized !== serialized) {
+      this.records.set(key, { code, row, serialized });
       this.attemptsRevision += 1;
       if (dirty) this.dirty.add(key);
     }
@@ -852,7 +868,7 @@ this.env = env;
     this.saveRunning = true;
     const jobs = this.pendingSaveJobs.splice(0).sort((a, b) => a.sequence - b.sequence);
     const snapshot = {};
-    const metricMaps = ["snapshotJson", "sessionEntities", "preservedEntityTypes", "shiftHistorySources",
+    const metricMaps = ["snapshotJson", "sessionEntities", "preservedEntityTypes", "shiftHistorySources", "reportArchiveSigs",
       "shiftUnfinishedContacts", "shiftHistoryIds", "shiftHistoryChanged", "callAttempts", "contactBooks", "contactBookRevisions"];
     const metrics = Object.fromEntries(metricMaps.map(key => [key, {}]));
     const changedCodes = new Set();
@@ -906,6 +922,7 @@ this.env = env;
     const sessionEntities = {};
     const preservedEntityTypes = {};
     const shiftHistorySources = {};
+    const reportArchiveSigs = {};
     const shiftUnfinishedContacts = {};
     const shiftHistoryIds = {};
     const shiftHistoryChanged = {};
@@ -916,20 +933,29 @@ this.env = env;
       if (codesToSave && !codesToSave.has(code)) continue;
       const attempts = collectCallAttempts(session);
       if (attempts.length) session.hasCallHistory = true;
-      callAttempts[code] = structuredClone(attempts);
+      callAttempts[code] = attempts;
       const { dashboardSocketId, phoneSocketId, activePhoneSocketId, workerCursor, contactBook, ...rawData } = session;
       let data = rawData;
       if (this.sessionDataStorageEnabled) {
         const historyRef = session.shiftManagement?.history || null;
         const preserveShiftHistory = historyRef !== null && this.shiftHistorySourceRefs.get(code) === historyRef;
+        const archives = Array.isArray(session.reportArchive) ? session.reportArchive : [];
+        const lastArchive = archives.at(-1);
+        const archiveSig = `${archives.length}:${lastArchive?.id || ""}:${lastArchive?.contacts?.length || 0}:${lastArchive?.history?.length || 0}`;
+        const preserveReportArchive = this.reportArchiveSignatures.get(code) === archiveSig;
         const split = splitSessionData(session, {
           preserveShiftHistory,
+          preserveReportArchive,
           lazyShiftDetails: this.shiftDetailsStorageEnabled
         });
         data = split.data;
         sessionEntities[code] = split.rows;
-        preservedEntityTypes[code] = preserveShiftHistory ? [...SHIFT_HISTORY_ENTITY_TYPES] : [];
+        preservedEntityTypes[code] = [
+          ...(preserveShiftHistory ? [...SHIFT_HISTORY_ENTITY_TYPES] : []),
+          ...(preserveReportArchive ? REPORT_ARCHIVE_ENTITY_TYPES : [])
+        ];
         shiftHistorySources[code] = historyRef;
+        reportArchiveSigs[code] = archiveSig;
         shiftUnfinishedContacts[code] = split.shiftUnfinishedRows;
         shiftHistoryIds[code] = split.shiftHistoryIds;
         shiftHistoryChanged[code] = !preserveShiftHistory;
@@ -962,6 +988,7 @@ this.env = env;
       sessionEntities,
       preservedEntityTypes,
       shiftHistorySources,
+      reportArchiveSigs,
       shiftUnfinishedContacts,
       shiftHistoryIds,
       shiftHistoryChanged,
@@ -1192,6 +1219,7 @@ this.env = env;
       for (const key of entityCacheDeletes) this.forgetSessionEntity(key);
       for (const [key,value] of entityCacheChanges) this.cacheSessionEntity(key,value);
       for (const [code, ref] of Object.entries(metrics.shiftHistorySources || {})) this.shiftHistorySourceRefs.set(code,ref);
+      for (const [code, sig] of Object.entries(metrics.reportArchiveSigs || {})) this.reportArchiveSignatures.set(code, sig);
       for (const key of changed) this.dirty.delete(key);
       this.pendingDatabase = false;
       this.usingDb = true;
