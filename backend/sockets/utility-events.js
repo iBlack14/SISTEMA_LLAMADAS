@@ -196,7 +196,7 @@ const { saveSoon, getConnectedPhoneWorkers, removePhoneWorker, syncSessionPhoneS
   });
 
   // App-level heartbeat: respond to ping with pong
-  socket.on("app:heartbeat_ping", (ack) => {
+  socket.on("app:heartbeat_ping", (_payload, ack) => {
     if (typeof ack === "function") ack({ ok: true, t: Date.now() });
   });
 

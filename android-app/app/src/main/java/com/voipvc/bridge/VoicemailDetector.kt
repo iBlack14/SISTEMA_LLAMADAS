@@ -270,6 +270,8 @@ object VoicemailDetector {
             }
             if (ticket != generation.get()) return@execute
             var recognizer: Recognizer? = null
+            val recognizerClosed = AtomicBoolean(false)
+            var closeRecognizer: (() -> Unit)? = null
             val voskQueue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(64)
             val recognizing = AtomicBoolean(true)
             var voskThread: Thread? = null
@@ -280,6 +282,13 @@ object VoicemailDetector {
                     input = stream
                     recognizer = Recognizer(speechModel, 16000f)
                     val rec = recognizer!!
+                    closeRecognizer = {
+                        if (recognizerClosed.compareAndSet(false, true)) {
+                            try { rec.close() } catch (e: Exception) {
+                                Log.w("BuzonDetector", "Vosk close error: ${e.message}")
+                            }
+                        }
+                    }
                     val buffer = ByteArray(1600)
                     val deadline = SystemClock.elapsedRealtime() + 90000
                     val toneDetector = BusyToneDetector(16000)
@@ -316,6 +325,9 @@ object VoicemailDetector {
                         } catch (_: InterruptedException) {
                         } catch (e: Exception) {
                             Log.w("BuzonDetector", "Vosk worker error: ${e.message}")
+                        } finally {
+                            // Keep native recognizer ownership on the worker that calls Vosk.
+                            closeRecognizer?.invoke()
                         }
                     }, "buzon-vosk").apply { start() }
 
@@ -340,10 +352,17 @@ object VoicemailDetector {
                 if (ticket == generation.get()) say("No se pudo analizar el audio: ${e.message}")
             } finally {
                 recognizing.set(false)
-                voskThread?.interrupt()
-                try { voskThread?.join(300) } catch (_: Exception) {}
+                val worker = voskThread
+                worker?.interrupt()
+                try { worker?.join(2000) } catch (_: Exception) {}
+                if (worker == null || worker.state == Thread.State.NEW || !worker.isAlive) {
+                    // The worker normally closes it in its finally block. This covers
+                    // failures before the worker starts without racing native calls.
+                    closeRecognizer?.invoke()
+                } else {
+                    Log.w("BuzonDetector", "Vosk worker sigue activo; el reconocedor se cerrará al salir del procesamiento nativo")
+                }
                 input = null
-                try { recognizer?.close() } catch (_: Exception) {}
                 transactStop(binder)
             }
         }
