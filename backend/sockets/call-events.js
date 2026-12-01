@@ -337,6 +337,7 @@ export function registerCallEvents(runtime, services, socket) {
     // Terminal states wait for the durable commit below to avoid a double-emit.
     if (!terminal) emitState(code);
     console.info(`[PHONE_SYNC] observed session=${String(code).slice(-2)} worker=${String(worker.id).slice(-8)} state=${effectiveState} reported=${callState} sequence=${sequenced ? statusSequence : "legacy"} queueMs=${statusStartedAt - statusReceivedAt}`);
+    if (statusStartedAt - statusReceivedAt > 1000) console.warn("[PHONE_SYNC] queue-metrics", historyGate.metrics?.());
     // No successful receipt or next call until the transaction/outbox is durable.
     await historyGate.commit(code, [callId, contactId, callState, terminal].join("|"), () => {
     if (terminal) emitState(code);

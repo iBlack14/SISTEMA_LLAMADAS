@@ -8,22 +8,40 @@ export class CallHistoryGate {
     this.failed = new Set();
     this.receipts = new Map();
     this.retrying = false;
+    this.queueSamples = [];
+    this.queueDepth = 0;
   }
   blocked(code) {
     return false;
   }
   serialize(code, task) {
+    this.queueDepth += 1;
+    const queuedAt = Date.now();
+    const sample = { at: queuedAt, waitMs: 0 };
+    this.queueSamples.push(sample);
+    if (this.queueSamples.length > 2000) this.queueSamples.shift();
     this.locks.set(code, (this.locks.get(code) || 0) + 1);
     const previous = this.queues.get(code) || Promise.resolve();
-    const operation = previous.catch(() => {}).then(task);
+    const operation = previous.catch(() => {}).then(() => {
+      const waitMs = Date.now() - queuedAt;
+      sample.waitMs = waitMs;
+      return task();
+    });
     const finished = operation.finally(() => {
       const count = (this.locks.get(code) || 1) - 1;
       if (count) this.locks.set(code, count);
       else this.locks.delete(code);
       if (this.queues.get(code) === finished) this.queues.delete(code);
+      this.queueDepth = Math.max(0, this.queueDepth - 1);
     });
     this.queues.set(code, finished);
     return finished;
+  }
+  metrics() {
+    const waits = this.queueSamples.map(item => item.waitMs).sort((a, b) => a - b);
+    const percentile = p => waits.length ? waits[Math.min(waits.length - 1, Math.ceil(p * waits.length) - 1)] : 0;
+    return { queueDepth: this.queueDepth, activeSessions: this.queues.size,
+      queueWaitMs: { p50: percentile(.50), p95: percentile(.95), p99: percentile(.99), samples: waits.length } };
   }
   flush(code) {
     for (const [key, receipt] of this.receipts) {

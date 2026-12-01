@@ -41,4 +41,15 @@ runtime.app.use(runtime.auth.middleware());
 runtime.auth.routes(runtime.app, runtime.disconnectAuthSockets);
 
 runtime.app.use("/api/admin", runtime.auth.requireAdmin, runtime.auth.csrf);
+
+// Clients may close an upload/request before Express has consumed the body.
+// Treat this as a canceled HTTP request, not an application/database failure.
+runtime.app.use((error, req, res, next) => {
+  if (error?.type === "request.aborted" || error?.code === "ECONNABORTED") {
+    console.info(`[HTTP] request aborted method=${req.method} path=${String(req.originalUrl || req.url).split("?")[0]}`);
+    if (res.headersSent || req.aborted || res.destroyed) return;
+    return res.status(400).json({ error: "Solicitud cancelada por el cliente." });
+  }
+  next(error);
+});
 }

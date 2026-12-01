@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import mysql from "mysql2/promise";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { collectCallAttempts, mergeAttempt, HISTORY_SCHEMA, writeCallAttempts } from "../services/calls/call-history.js";
 import { phoneKey } from "../services/campaigns/contact-book.js";
 
@@ -221,6 +222,9 @@ this.env = env;
     this.storageFailed = false;
     this.lastWriteLogAt = 0;
     this.lastWriteLogSignature = "";
+    this.metrics = { queueWait: [], snapshotBuild: [], sql: [], persist: [], queueDepth: 0, sqlQueries: 0 };
+    this.eventLoopDelay = monitorEventLoopDelay({ resolution: 20 });
+    this.eventLoopDelay.enable();
   }
 
   status() {
@@ -229,7 +233,34 @@ this.env = env;
       databaseConfigured: this.databaseConfigured,
       pendingDatabase: this.pendingDatabase,
       attempts: this.records.size,
+      metrics: this.metricsSnapshot(),
       lastError: this.lastError
+    };
+  }
+
+  recordMetric(name, value) {
+    const values = this.metrics[name];
+    if (!values || !Number.isFinite(value) || value < 0) return;
+    values.push(value);
+    if (values.length > 2000) values.splice(0, values.length - 2000);
+  }
+
+  metricsSnapshot() {
+    const percentile = (values, p) => {
+      if (!values.length) return 0;
+      const sorted = [...values].sort((a, b) => a - b);
+      return Math.round(sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]);
+    };
+    return {
+      queueDepth: this.pendingSaveJobs.length + Number(this.saveRunning),
+      sqlQueries: this.metrics.sqlQueries,
+      eventLoopLagMs: { p50: Math.round(this.eventLoopDelay.percentile(50) / 1e6),
+        p95: Math.round(this.eventLoopDelay.percentile(95) / 1e6),
+        p99: Math.round(this.eventLoopDelay.percentile(99) / 1e6) },
+      latencyMs: Object.fromEntries(["queueWait", "snapshotBuild", "sql", "persist"].map(name => [name, {
+        p50: percentile(this.metrics[name], .50), p95: percentile(this.metrics[name], .95),
+        p99: percentile(this.metrics[name], .99), samples: this.metrics[name].length
+      }]))
     };
   }
 
@@ -852,6 +883,7 @@ this.env = env;
     }
     job.sequence = ++this.saveQueueSequence;
     this.pendingSaveJobs.push(job);
+    this.metrics.queueDepth = this.pendingSaveJobs.length + Number(this.saveRunning);
     if (this.saveQueueTimer) {
       clearTimeout(this.saveQueueTimer);
       this.saveQueueTimer = null;
@@ -867,6 +899,7 @@ this.env = env;
     if (this.saveRunning || !this.pendingSaveJobs.length) return;
     this.saveRunning = true;
     const jobs = this.pendingSaveJobs.splice(0).sort((a, b) => a.sequence - b.sequence);
+    this.metrics.queueDepth = this.pendingSaveJobs.length + 1;
     const snapshot = {};
     const metricMaps = ["snapshotJson", "sessionEntities", "preservedEntityTypes", "shiftHistorySources", "reportArchiveSigs",
       "shiftUnfinishedContacts", "shiftHistoryIds", "shiftHistoryChanged", "callAttempts", "contactBooks", "contactBookRevisions"];
@@ -885,6 +918,8 @@ this.env = env;
     metrics.snapshotBuildMs = snapshotBuildMs;
     metrics.queueWaitMs = Date.now() - jobs[0].queuedAt;
     metrics.coalescedSaves = jobs.length;
+    this.recordMetric("queueWait", metrics.queueWaitMs);
+    this.recordMetric("snapshotBuild", snapshotBuildMs);
     try {
       const result = await this.saveNow(snapshot, saveAllSessions ? null : [...changedCodes], metrics);
       for (const job of jobs) {
@@ -898,6 +933,7 @@ this.env = env;
       }
     } finally {
       this.saveRunning = false;
+      this.metrics.queueDepth = this.pendingSaveJobs.length;
       if (this.pendingSaveJobs.length) {
         this.saveQueueTimer = setTimeout(() => {
           this.saveQueueTimer = null;
@@ -1051,6 +1087,7 @@ this.env = env;
   }
 
   async saveNow(snapshot, changedCodes = null, metrics = {}) {
+    const persistStartedAt = Date.now();
     for (const [code, session] of Object.entries(snapshot)) {
       for (const row of metrics.callAttempts?.[code] ?? collectCallAttempts(session)) this.remember(code, row);
     }
@@ -1068,6 +1105,12 @@ this.env = env;
     if (!this.databaseConfigured) return { committed: true, mode: "local" };
     if (!this.schemaReady && !await this.initDb()) throw new Error("MySQL no disponible; guardado pendiente.");
     const connection = await this.pool.getConnection();
+    const sqlStartedAt = Date.now();
+    const originalQuery = connection.query.bind(connection);
+    connection.query = (...args) => {
+      this.metrics.sqlQueries += 1;
+      return originalQuery(...args);
+    };
     const changed = [...this.dirty];
     const entityCacheChanges = new Map();
     const entityCacheDeletes = new Set();
@@ -1215,6 +1258,8 @@ this.env = env;
       }
       for (const [code, rows] of bySession) await writeCallAttempts(connection, code, rows);
       await connection.commit();
+      this.recordMetric("sql", Date.now() - sqlStartedAt);
+      this.recordMetric("persist", Date.now() - persistStartedAt);
       for (const [code, state] of stateCacheChanges) this.sessionStateCache.set(code, state);
       for (const key of entityCacheDeletes) this.forgetSessionEntity(key);
       for (const [key,value] of entityCacheChanges) this.cacheSessionEntity(key,value);
@@ -1237,12 +1282,14 @@ this.env = env;
       });
       return { committed: true, mode: "mysql" };
     } catch (error) {
+      this.recordMetric("sql", Date.now() - sqlStartedAt);
+      this.recordMetric("persist", Date.now() - persistStartedAt);
       await connection.rollback().catch(() => {});
       this.usingDb = false;
       this.pendingDatabase = true;
       this.lastError = error.code || "DATABASE_WRITE_FAILED";
       throw error;
-    } finally { connection.release(); }
+    } finally { connection.query = originalQuery; connection.release(); }
   }
 
   hasFinishedAttempt(code, attemptId, contactId) {
