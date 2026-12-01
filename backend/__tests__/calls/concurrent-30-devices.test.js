@@ -449,7 +449,7 @@ test("30 simultaneous devices: external incoming call hold/resume and call_alrea
     callState: "in_call", externalIncoming: true,
     phoneNumber: "999888777", statusSessionId: "ext-0", statusSequence: 1
   });
-  await h.historyGate.queues.get(h.code);
+  await h.historyGate.drain(h.code);
   assert.equal(h.session.campaign.assignments[w0.id], undefined, "worker 0 assignment held during external call");
   assert.equal(Object.keys(h.session.campaign.assignments).length, 29, "other 29 workers stay active");
   const heldContact = h.session.campaign.contacts.find((c) => c.id === w0Dial.contactId);

@@ -22,7 +22,7 @@ function setup(save = async () => {}) {
   registerCallEvents(runtime, services, socket);
   const send = async payload => {
     handlers.get("phone:status")({ statusSessionId: "process-1", ...payload });
-    await historyGate.queues.get("TEST");
+    await historyGate.drain("TEST");
   };
   return { worker, session, socket, receipts, states, send, handlers, historyGate, runtime, services, writes: () => writes };
 }
@@ -36,9 +36,33 @@ test("two phones in the same account can both report idle without a call ID", as
   registerCallEvents(s.runtime, s.services, socket2);
   await s.send({ callState: "idle", statusSequence: 1 });
   handlers2.get("phone:status")({ callState: "idle", statusSessionId: "process-2", statusSequence: 1 });
-  await s.historyGate.queues.get("TEST");
+  await s.historyGate.drain("TEST");
   assert.equal(worker2.callState, "idle");
   assert.equal(s.writes(), 2);
+});
+
+test("one phone's slow commit does not block another phone in the same session", async () => {
+  let release;
+  const pendingSave = new Promise(resolve => { release = resolve; });
+  const s = setup(() => pendingSave);
+  const worker2 = { id: "device-2", socketId: "socket-2", connected: true, callState: "idle" };
+  s.session.phoneWorkers.push(worker2);
+  const handlers2 = new Map(), receipts2 = [];
+  const socket2 = { id: "socket-2", data: { role: "phone", code: "TEST" }, on: (name, fn) => handlers2.set(name, fn), emit: (event, data) => receipts2.push({ event, data }) };
+  registerCallEvents(s.runtime, s.services, socket2);
+
+  s.handlers.get("phone:status")({ callState: "in_call", statusSessionId: "p1", statusSequence: 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(s.worker.callState, "in_call");
+  handlers2.get("phone:status")({ callState: "ringing", statusSessionId: "p2", statusSequence: 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(worker2.callState, "ringing", "second worker state applies while first worker awaits persistence");
+  assert.equal(s.writes(), 2);
+
+  release();
+  await s.historyGate.drain("TEST");
+  assert.equal(s.receipts.filter(item => item.event === "phone:status_ack" && item.data.persisted).length, 1);
+  assert.equal(receipts2.filter(item => item.event === "phone:status_ack" && item.data.persisted).length, 1);
 });
 
 test("same physical state accepts new speaker and terminal information", async () => {
@@ -103,8 +127,29 @@ test("observed state is published before MySQL, successful receipt waits for com
   assert.equal(s.states[0].state, "in_call");
   assert.equal(s.receipts.length, 0);
   finish();
-  await s.historyGate.queues.get("TEST");
+  await s.historyGate.drain("TEST");
   assert.equal(s.receipts.at(-1).data.persisted, true);
+});
+
+test("durable duplicate heartbeat is ACKed before a busy session queue without another save", async () => {
+  const s = setup();
+  const status = {
+    callState: "idle", statusSessionId: "process-1", statusSequence: 1,
+    phoneNumber: "", contactName: "", companyName: "", contactId: "", callId: "", commandId: "",
+    micMuted: false, speakerOn: false, lineLabel: "", lastError: "", externalIncoming: false,
+    terminalConfirmed: false, detectedVoicemail: false, detectedAnnouncement: "", callDirection: "",
+    physicalObserved: false, noLiveCalls: false
+  };
+  await s.send(status);
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  s.historyGate.serialize("TEST", () => blocked, "TEST:device-1");
+  s.handlers.get("phone:status")({ ...status, source: "heartbeat", statusSequence: 2 });
+  assert.equal(s.receipts.at(-1).data.persisted, true);
+  assert.equal(s.receipts.at(-1).data.duplicate, undefined);
+  assert.equal(s.writes(), 1, "unchanged heartbeat must not enqueue MySQL persistence");
+  release();
+  await s.historyGate.drain("TEST");
 });
 
 test("failed save does not mark packet committed and its retry can persist", async () => {
@@ -112,7 +157,7 @@ test("failed save does not mark packet committed and its retry can persist", asy
   const s = setup(async () => { if (fail) throw new Error("mysql unavailable"); });
   const packet = { callState: "idle", statusSequence: 1 };
   s.handlers.get("phone:status")({ ...packet, statusSessionId: "process-1" });
-  await assert.rejects(s.historyGate.queues.get("TEST"));
+  await assert.rejects(s.historyGate.drain("TEST"));
   assert.equal(s.socket.data.committedPhoneStatus, undefined);
   assert.equal(s.receipts.at(-1).data.persisted, false);
   fail = false;

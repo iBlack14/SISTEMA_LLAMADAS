@@ -53,6 +53,16 @@ import {
   getShiftSnapshot
 } from "../services/campaigns/shift-manager.js";
 
+function phoneStatusSignature(payload = {}) {
+  return JSON.stringify([
+    payload.callState || "", payload.phoneNumber || "", payload.contactName || "", payload.companyName || "",
+    payload.contactId || "", payload.callId || "", payload.commandId || "", Boolean(payload.micMuted),
+    Boolean(payload.speakerOn), payload.lineLabel || "", payload.lastError || "", Boolean(payload.externalIncoming),
+    Boolean(payload.terminalConfirmed), Boolean(payload.detectedVoicemail), payload.detectedAnnouncement || "",
+    payload.callDirection || "", Boolean(payload.physicalObserved), Boolean(payload.noLiveCalls)
+  ]);
+}
+
 // Extraído del servidor original; conserva validaciones y contratos públicos.
 export function registerCallEvents(runtime, services, socket) {
   const { io, sessions, historyGate, persistence, network } = runtime;
@@ -186,6 +196,46 @@ export function registerCallEvents(runtime, services, socket) {
     const role = socket.data.role;
     if (!code || role !== "phone") return;
     const statusReceivedAt = Date.now();
+    // A heartbeat identical to the last durable status carries no state change.
+    // ACK it before the per-session queue so another phone's slow commit cannot
+    // make liveness packets accumulate. Pending transitions and terminal reports
+    // have a different signature and always take the durable path below.
+    if (payload.source === "heartbeat" && !payload.externalIncoming && !payload.lastError
+        && !payload.detectedVoicemail && !payload.detectedAnnouncement
+        && !["ended", "failed"].includes(String(payload.callState || ""))
+        && !(payload.terminalConfirmed && payload.callState === "idle")) {
+      const session = sessions.get(code);
+      const worker = session && getPhoneWorkerBySocketId(session, socket.id);
+      const statusSessionId = typeof payload.statusSessionId === "string" ? payload.statusSessionId.slice(0, 128) : "";
+      const statusSequence = Number(payload.statusSequence);
+      const sequenced = Boolean(statusSessionId && Number.isSafeInteger(statusSequence) && statusSequence > 0);
+      const previous = socket.data.committedPhoneStatus;
+      if (sequenced && previous?.sessionId === statusSessionId && statusSequence <= previous.sequence) {
+        socket.emit("phone:status_ack", statusSequence === previous.sequence
+          ? { ...previous.receipt, duplicate: true }
+          : { persisted: false, accepted: false, terminal: false, reason: "stale_sequence",
+            commandId: payload.commandId || "", contactId: payload.contactId || "", callId: payload.callId || "" });
+        return;
+      }
+      if (session && worker && socket.data.persistedPhoneStatusSignature === phoneStatusSignature(payload)) {
+        if (["dialing", "ringing", "in_call"].includes(payload.callState)) worker.lastStatusAt = Date.now();
+        network.observe(code, worker, payload);
+        const receipt = {
+          persisted: true,
+          accepted: Boolean(getContactByWorker(session, worker.id)),
+          terminal: false,
+          commandId: payload.commandId || "",
+          contactId: payload.contactId || "",
+          callId: payload.callId || ""
+        };
+        if (sequenced) socket.data.committedPhoneStatus = { sessionId: statusSessionId, sequence: statusSequence, receipt };
+        socket.emit("phone:status_ack", receipt);
+        return;
+      }
+    }
+    const receiptSession = sessions.get(code);
+    const receiptWorker = receiptSession && getPhoneWorkerBySocketId(receiptSession, socket.id);
+    const workerQueueKey = receiptWorker ? `${code}:${receiptWorker.id}` : code;
     historyGate.serialize(code, async () => {
     const statusStartedAt = Date.now();
     const { callState, phoneNumber, contactName, companyName, contactId, callId, commandId, micMuted, speakerOn, lineLabel, lastError, externalIncoming, terminalConfirmed, detectedVoicemail, detectedAnnouncement } = payload;
@@ -235,33 +285,6 @@ export function registerCallEvents(runtime, services, socket) {
     const effectiveState = transientIdle ? assignedContact.status : callState;
     const terminal = ["ended", "failed"].includes(String(callState || ""))
       || (terminalConfirmed && callState === "idle");
-
-    // Fast-path for periodic heartbeat packets that only confirm the handset is
-    // still in the exact same state: refresh watchdog timestamp and ACK without
-    // triggering a full MySQL session snapshot every 10s per device.
-    if (
-      payload.source === "heartbeat"
-      && !terminal
-      && !isExternalIncoming
-      && worker.callState === effectiveState
-      && worker.speakerOn === Boolean(speakerOn)
-      && session.micMuted === Boolean(micMuted)
-      && !lastError
-      && !detectedVoicemail
-    ) {
-      network.observe(code, worker, payload);
-      const receipt = {
-        persisted: true,
-        accepted: Boolean(assignedContact),
-        terminal: false,
-        commandId: commandId || "",
-        contactId: contactId || "",
-        callId: callId || ""
-      };
-      if (sequenced) socket.data.committedPhoneStatus = { sessionId: statusSessionId, sequence: statusSequence, receipt };
-      socket.emit("phone:status_ack", receipt);
-      return;
-    }
 
     if (!transientIdle && (isExternalIncoming || !callId || !currentAttemptId || callId === currentAttemptId)) network.observe(code, worker, payload);
     if (worker) {
@@ -351,6 +374,7 @@ export function registerCallEvents(runtime, services, socket) {
       callId: callId || ""
     };
     if (sequenced) socket.data.committedPhoneStatus = { sessionId: statusSessionId, sequence: statusSequence, receipt };
+    socket.data.persistedPhoneStatusSignature = phoneStatusSignature(payload);
     socket.emit("phone:status_ack", receipt);
     if (statusStartedAt - statusReceivedAt > 1000 || Date.now() - statusStartedAt > 1000) {
       console.warn(`[PHONE_SYNC] delayed session=${String(code).slice(-2)} worker=${String(worker.id).slice(-8)} state=${callState} queueMs=${statusStartedAt - statusReceivedAt} persistMs=${Date.now() - statusStartedAt}`);
@@ -396,7 +420,7 @@ export function registerCallEvents(runtime, services, socket) {
       setImmediate(() => dispatchCampaignCalls(code, worker?.id || ""));
     }
     });
-    }).catch(error => {
+    }, workerQueueKey).catch(error => {
       socket.emit("phone:status_ack", {
         accepted: false, terminal: false, persisted: false,
         commandId: payload.commandId || "", contactId: payload.contactId || "", callId: payload.callId || ""
