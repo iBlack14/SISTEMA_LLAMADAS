@@ -99,10 +99,12 @@ startedCampaign.reportRubro = String(
     markPendingCampaignStarted(session, contacts);
   }
   session.updatedAt = Date.now();
-  try { await runtime.persistence.save(runtime.sessions, [code]); }
-  catch { return res.status(503).json({ok:false,error:"No se pudo guardar la campaña en MySQL."}); }
-  services.emitCampaignState(code);
+  // No bloquear el botón "Iniciar" esperando un save completo previo a MySQL:
+  // dispatchCampaignCalls -> sendPersistedDial ya persiste con prioridad antes de marcar,
+  // y saveSoon guarda el estado de campaña en paralelo.
+  services.saveSoon(code);
   const dispatched = services.dispatchCampaignCalls(code);
+  services.emitCampaignState(code);
 
   return res.json({
     ok: true,
@@ -112,31 +114,31 @@ startedCampaign.reportRubro = String(
   });
 });
 
-runtime.app.post("/api/session/:code/campaign/pause", async (req, res) => {
+runtime.app.post("/api/session/:code/campaign/pause", (req, res) => {
   const code = String(req.params.code || "").toUpperCase().trim();
   if (!code) return res.status(400).json({ ok: false, error: "Code requerido" });
   const session = runtime.sessions.get(code);
   if (!session) return res.status(404).json({ ok: false, error: "Sesion no encontrada" });
 
   pauseCampaign(session);
-  try { await runtime.persistence.save(runtime.sessions, [code]); }
-  catch { services.emitCampaignState(code); return res.status(503).json({ok:false,error:"Campaña pausada, pero falta confirmar el guardado en MySQL."}); }
+  services.saveSoon(code);
   services.emitCampaignState(code);
-  return res.json({ ok: true, code, campaign: getCampaignSnapshot(session) });
+  const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
+  return res.json({ ok: true, code, campaign: summary });
 });
 
-runtime.app.post("/api/session/:code/campaign/resume", async (req, res) => {
+runtime.app.post("/api/session/:code/campaign/resume", (req, res) => {
   const code = String(req.params.code || "").toUpperCase().trim();
   if (!code) return res.status(400).json({ ok: false, error: "Code requerido" });
   const session = runtime.sessions.get(code);
   if (!session) return res.status(404).json({ ok: false, error: "Sesion no encontrada" });
 
   resumeCampaign(session);
-  try { await runtime.persistence.save(runtime.sessions, [code]); }
-  catch { pauseCampaign(session); return res.status(503).json({ok:false,error:"No se confirmó la continuación en MySQL."}); }
-  services.emitCampaignState(code);
+  services.saveSoon(code);
   const dispatched = services.dispatchCampaignCalls(code);
-  return res.json({ ok: true, code, dispatched: dispatched.length, campaign: getCampaignSnapshot(session) });
+  services.emitCampaignState(code);
+  const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
+  return res.json({ ok: true, code, dispatched: dispatched.length, campaign: summary });
 });
 
 runtime.app.post("/api/session/:code/campaign/dispatch", (req, res) => {
@@ -173,7 +175,8 @@ runtime.app.post("/api/session/:code/campaign/stop", (req, res) => {
   services.saveSoon(code);
   services.emitCampaignState(code);
   services.emitState(code);
-  return res.json({ ok: true, code, campaign: getCampaignSnapshot(session) });
+  const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
+  return res.json({ ok: true, code, campaign: summary });
 });
 
 runtime.app.post("/api/session/:code/campaign/skip", (req, res) => {
@@ -199,7 +202,8 @@ runtime.app.post("/api/session/:code/campaign/skip", (req, res) => {
   services.saveSoon(code);
   services.emitCampaignState(code);
   if (ensureCampaign(session).status === "running") services.dispatchCampaignCalls(code);
-  return res.json({ ok: true, code, skipped, campaign: getCampaignSnapshot(session) });
+  const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
+  return res.json({ ok: true, code, skipped, campaign: summary });
 });
 
 runtime.app.post("/api/session/:code/campaign/result", (req, res) => {
@@ -228,7 +232,7 @@ runtime.app.post("/api/session/:code/campaign/result", (req, res) => {
   });
   if (!updated) return res.status(404).json({ ok: false, error: "Contacto no encontrado" });
 
-  if (hangupWorkerSocketId && ["agendado", "interesado", "no_interesado", "requiere_asesor", "sin_respuesta", "numero_incorrecto"].includes(updated.result)) {
+  if (hangupWorkerSocketId && (req.body?.hangup === true || ["agendado", "interesado", "no_interesado", "requiere_asesor", "sin_respuesta", "numero_incorrecto"].includes(updated.result))) {
     runtime.io.to(hangupWorkerSocketId).emit("call:action", { action: "hangup", from: "dashboard", contactId });
   }
 
@@ -237,7 +241,8 @@ runtime.app.post("/api/session/:code/campaign/result", (req, res) => {
   if (ensureCampaign(session).status === "running") {
     services.dispatchCampaignCalls(code);
   }
-  return res.json({ ok: true, code, contact: updated, campaign: getCampaignSnapshot(session) });
+  const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
+  return res.json({ ok: true, code, contact: updated, campaign: summary });
 });
 
 runtime.app.post("/api/session/:code/campaign/callback", (req, res) => {

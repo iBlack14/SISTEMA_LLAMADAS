@@ -41,11 +41,16 @@ function _renderCampaignPanelSync() {
   dashboardActions.renderAssignedListsPanel();
   const campaignStatus = String(dashboardState.campaignState?.status || "idle");
   const assignmentsCount = Object.keys(dashboardState.campaignState?.assignments || {}).length;
-  const availableContactLists = new Set();
-  for (const contact of Contacts.contacts) {
-    if (dashboardActions.normalizeValidPeruPhone(contact.phone)) availableContactLists.add(contact.list || "Principal");
+  const listsCacheKey = `${Contacts.contacts.length}:${Contacts.lists.length}:${typeof Contacts.getRevision === "function" ? Contacts.getRevision() : 0}`;
+  if (renderCampaignPanel._listsKey !== listsCacheKey) {
+    const availableContactLists = new Set();
+    for (const contact of Contacts.contacts) {
+      if (dashboardActions.normalizeValidPeruPhone(contact.phone)) availableContactLists.add(contact.list || "Principal");
+    }
+    renderCampaignPanel._availableLists = Contacts.lists.filter(name => availableContactLists.has(name));
+    renderCampaignPanel._listsKey = listsCacheKey;
   }
-  const availableLists = Contacts.lists.filter(name => availableContactLists.has(name));
+  const availableLists = renderCampaignPanel._availableLists || [];
   const availableWorkers = (dashboardState.latestSessionState?.phoneWorkers || []).filter((worker) => worker.connected && !worker.paused).length;
   if (refs.campaignStartBtn) {
     const campaignBusy = campaignStatus === "running" || assignmentsCount > 0;
@@ -196,7 +201,11 @@ async function postCampaignAction(path, body = {}) {
       setStatus(data.error || "No se pudo ejecutar la acción de campaña.", true);
       return null;
     }
-    dashboardState.campaignState = data.campaign || dashboardState.campaignState;
+    if (data.campaign) {
+      dashboardState.campaignState = Array.isArray(data.campaign.contacts)
+        ? data.campaign
+        : { ...(dashboardState.campaignState || {}), ...data.campaign };
+    }
     renderCampaignPanel();
     return data;
   } catch (error) {

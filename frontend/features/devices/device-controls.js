@@ -304,7 +304,13 @@ async function hangupWorkerWithResult(workerId) {
   });
   const worker = (dashboardState.latestSessionState?.phoneWorkers || []).find((item) => item.id === workerId);
   if (worker?.activeContactId) {
-    await dashboardActions.postCampaignAction("/campaign/result", { contactId: worker.activeContactId, result: answered ? "contesto" : "sin_respuesta" });
+    const data = await dashboardActions.postCampaignAction("/campaign/result", {
+      contactId: worker.activeContactId,
+      result: answered ? "contesto" : "sin_respuesta",
+      hangup: true
+    });
+    if (data) setStatus("Resultado guardado y orden de colgar enviada al teléfono.", true);
+    return;
   }
   await hangupWorker(workerId);
 }

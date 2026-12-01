@@ -129,7 +129,8 @@ runtime.app.post("/api/session/:code/workers/:workerId/pause", (req, res) => {
   services.emitCampaignState(code);
   services.emitState(code);
   if (!paused) services.dispatchCampaignCalls(code);
-  return res.json({ ok: true, code, workerId, paused, campaign: getCampaignSnapshot(session) });
+  const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
+  return res.json({ ok: true, code, workerId, paused, campaign: summary });
 });
 
 runtime.app.post("/api/session/:code/workers/:workerId/hangup", (req, res) => {
@@ -166,21 +167,24 @@ runtime.app.post("/api/session/:code/workers/:workerId/start-independent", (req,
   }
   console.info(`[CALL_REQUEST] start-independent session=${code.slice(-2)} worker=${worker.id} contacts=${submittedContacts.length}`);
   const campaign = ensureCampaign(session);
+  const existingById = new Map(campaign.contacts.map((contact) => [String(contact.id), contact]));
   // Preparar la lista del equipo y reasignar contactos pendientes al nuevo equipo para continuar la lista.
   for (const input of submittedContacts) {
     if (!input || typeof input !== "object") continue;
-    const existing = campaign.contacts.find((contact) => contact.id === String(input.id || "").trim());
+    const existing = existingById.get(String(input.id || "").trim());
     // Si el contacto está actualmente en llamada activa en OTRO teléfono, no interrumpirlo
     const isMidCallElsewhere = existing?.assignedWorkerId && existing.assignedWorkerId !== workerId && ["dialing", "ringing", "in_call"].includes(existing.status);
     if (isMidCallElsewhere) continue;
-    ensureCampaignContact(session, { ...input, targetWorkerId: workerId });
+    const ensured = ensureCampaignContact(session, { ...input, targetWorkerId: workerId });
+    if (ensured) existingById.set(String(ensured.id), ensured);
   }
   campaign.status = "running";
   setWorkerPaused(session, workerId, false);
   resumeHeldContact(session, workerId);
   const dispatched = services.dispatchCampaignCalls(code, workerId);
   console.info(`[CALL_REQUEST] start-independent result session=${code.slice(-2)} worker=${worker.id} dispatched=${dispatched.length}`);
-  return res.json({ ok: true, code, workerId, dispatched: dispatched.length, campaign: getCampaignSnapshot(session) });
+  const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
+  return res.json({ ok: true, code, workerId, dispatched: dispatched.length, campaign: summary });
 });
 
 runtime.app.post("/api/session/:code/workers/:workerId/switch-list", (req, res) => {
@@ -212,9 +216,10 @@ runtime.app.post("/api/session/:code/workers/:workerId/switch-list", (req, res) 
   services.emitState(code);
   services.emitCampaignState(code);
   if (ensureCampaign(session).status === "running") {
-    setTimeout(() => services.dispatchCampaignCalls(code, workerId), 1500);
+    setTimeout(() => services.dispatchCampaignCalls(code, workerId), 250);
   }
-  return res.json({ ok: true, code, workerId, currentList, nextList, campaign: getCampaignSnapshot(session) });
+  const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
+  return res.json({ ok: true, code, workerId, currentList, nextList, campaign: summary });
 });
 
 runtime.app.post("/api/session/:code/workers/:workerId/call-contact", (req, res) => {
@@ -268,7 +273,8 @@ runtime.app.post("/api/session/:code/workers/:workerId/call-contact", (req, res)
   services.emitState(code);
   services.emitCampaignState(code);
   services.refreshGlobalCallRestrictions(code);
-  return res.json({ ok: true, code, workerId, contactId: contact.id, campaign: getCampaignSnapshot(session) });
+  const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
+  return res.json({ ok: true, code, workerId, contactId: contact.id, campaign: summary });
 });
 
 runtime.app.post("/api/session/:code/workers/:workerId/stop-independent", (req, res) => {
@@ -287,7 +293,8 @@ runtime.app.post("/api/session/:code/workers/:workerId/stop-independent", (req, 
   services.saveSoon(code);
   services.emitCampaignState(code);
   services.emitState(code);
-  return res.json({ ok: true, code, workerId, heldContact: held ? { id: held.id, name: held.name, phone: held.phone } : null, campaign: getCampaignSnapshot(session) });
+  const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
+  return res.json({ ok: true, code, workerId, heldContact: held ? { id: held.id, name: held.name, phone: held.phone } : null, campaign: summary });
 });
 
 runtime.app.post("/api/session/:code/workers/:workerId/disconnect", (req, res) => {
