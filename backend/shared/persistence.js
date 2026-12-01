@@ -1028,7 +1028,7 @@ this.env = env;
       for (const row of metrics.callAttempts?.[code] ?? collectCallAttempts(session)) this.remember(code, row);
     }
     this.lastSnapshot = snapshot;
-    if (this.databaseConfigured) this.pendingDatabase = true;
+    if (this.databaseConfigured && !this.databaseOnly) this.pendingDatabase = true;
     if (this.databaseOnly && !this.databaseConfigured) throw new Error("MySQL es obligatorio; configura DB_HOST, DB_NAME y DB_USER.");
     // Local files are used only by explicit legacy import and test fixtures.
     if (!this.databaseOnly) {

@@ -70,7 +70,7 @@ function renderWorkersPanel() {
         <div class="worker-empty">${dashboardActions.escHtml(!worker.connected ? "Detector sin conexión" : ({ disabled: "Detector de buzón desactivado", ready: "Detector de buzón listo", preparing: "Preparando detector de buzón" }[worker.detectorState] || "Detector sin información"))}</div>
         ${busy ? `
           <div class="worker-contact"><strong>${dashboardActions.escHtml(worker.companyName || "Contacto")}</strong><span>${dashboardActions.escHtml(worker.phoneNumber || "-")}</span></div>
-          <div class="worker-duration">${dashboardActions.formatSeconds(worker.answeredAt ? Math.floor((Date.now() - Date.parse(worker.answeredAt)) / 1000) : (worker.durationSeconds || 0))}</div>
+          <div class="worker-duration" ${worker.answeredAt ? `data-answered-at="${dashboardActions.escHtml(worker.answeredAt)}"` : ""}>${dashboardActions.formatSeconds(worker.answeredAt ? Math.floor((Date.now() - Date.parse(worker.answeredAt)) / 1000) : (worker.durationSeconds || 0))}</div>
         ` : `<div class="worker-empty">${dashboardActions.escHtml(emptyMessage)}</div>`}
         <div class="worker-actions">
           <button class="secondary" data-worker-action="pause" data-worker-id="${dashboardActions.escHtml(worker.id)}">${worker.paused ? "Reanudar" : "Pausar"}</button>

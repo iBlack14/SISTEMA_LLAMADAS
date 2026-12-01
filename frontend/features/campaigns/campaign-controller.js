@@ -178,7 +178,7 @@ async function postCampaignAction(path, body = {}) {
   inFlightCampaignActions.add(lockKey);
 
   try {
-    if (/\/(start|resume|dispatch|start-independent|call-contact|continue|switch-list)$/.test(path)) {
+    if (/\/(start|start-independent|call-contact)$/.test(path)) {
       try {
         await Contacts.flushDatabase();
       } catch (flushErr) {

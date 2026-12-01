@@ -102,7 +102,7 @@ socket.on("state:changed", st => {
     else dirtyViews.add("blocked");
   }
   const contactSignature = JSON.stringify([
-    st.callRestrictions || {},
+    Object.keys(st.callRestrictions || {}).length,
     st.callState || "idle",
     st.lastNumber || "",
     (st.phoneWorkers || []).map((worker) => [worker.id, worker.callState || "idle", worker.activeContactId || ""])
@@ -114,7 +114,13 @@ socket.on("state:changed", st => {
     if (isViewVisible("callsContent")) dashboardActions.renderAssignedListsPanel();
     else dirtyViews.add("calls");
   }
-  const shiftSignature = JSON.stringify(st.shiftManagement || {});
+  const shiftSignature = JSON.stringify([
+    st.shiftManagement?.current?.id || "",
+    st.shiftManagement?.current?.status || "",
+    st.shiftManagement?.pendingContacts?.length || 0,
+    st.shiftManagement?.currentReport?.length || 0,
+    st.shiftManagement?.history?.length || 0
+  ]);
   if (shiftSignature !== previousShiftSignature) {
     previousShiftSignature = shiftSignature;
     if (isViewVisible("callsContent")) dashboardActions.renderShiftManagement();
@@ -187,8 +193,10 @@ function _flushCampaignState() {
   dashboardActions.syncTurnPendingContacts();
   // renderCampaignPanel ya usa RAF internamente → no necesita otro wrapper
   dashboardActions.renderCampaignPanel();
-  dashboardActions.renderPairingSlotsOnly();
-  dashboardActions.renderContacts();
+  if (isViewVisible("callsContent")) dashboardActions.renderPairingSlotsOnly();
+  else dirtyViews.add("calls");
+  if (isViewVisible("contactsContent")) dashboardActions.renderContacts();
+  else dirtyViews.add("contacts");
   if (pendingCampaignFinished && !dashboardState.normalCampaignResumeRequested) {
     dashboardState.pendingRecoveryRunning = false;
     dashboardState.normalCampaignResumeRequested = true;
@@ -225,9 +233,15 @@ setInterval(() => {
       timer.textContent = dashboardActions.formatSeconds(Math.max(0, Math.floor((now - started) / 1000)));
     }
   }
-  // renderWorkersPanel solo si hay llamada activa y algo que mostrar
-  if (timers.length > 0 && (dashboardState.latestSessionState?.phoneWorkers || []).some(w => w.callState === "in_call")) {
-    dashboardActions.renderWorkersPanel();
+  // Solo actualizar el texto de duración de los timers visibles sin reconstruir el DOM
+  if (_callsSection && !_callsSection.hidden) {
+    const workerTimers = _callsSection.querySelectorAll('.worker-duration[data-answered-at]');
+    for (const timer of workerTimers) {
+      const answered = Date.parse(timer.dataset.answeredAt);
+      if (Number.isFinite(answered)) {
+        timer.textContent = dashboardActions.formatSeconds(Math.max(0, Math.floor((now - answered) / 1000)));
+      }
+    }
   }
 }, 1000);
 

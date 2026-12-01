@@ -50,8 +50,8 @@ runtime.app.post("/api/session/:code/campaign/start", async (req, res) => {
   if (currentCampaign.status === "running" || Object.keys(currentCampaign.assignments || {}).length) {
     return res.status(409).json({ ok: false, error: "Ya hay una campana en curso. Pausala o detenla antes de iniciar otra." });
   }
-  if (contacts.length > 10000) {
-    return res.status(413).json({ ok: false, error: "La campana admite hasta 10000 contactos." });
+  if (contacts.length > 50000) {
+    return res.status(413).json({ ok: false, error: "La campana admite hasta 50000 contactos." });
   }
   try {
     const persistenceStatus = runtime.persistence.status();
