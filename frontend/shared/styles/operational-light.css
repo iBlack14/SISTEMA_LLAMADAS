@@ -657,3 +657,12 @@ body:has(#contactsContent:not([hidden])) #status,
     color: #79258e !important;
     box-shadow: none !important;
 }
+
+#contactsContent .admin-lists-kicker { color: #796c81 !important; }
+#contactsContent .admin-lists-overview {
+    background: linear-gradient(110deg, #8e009f, #c00085) !important;
+    border-color: #a5009d !important;
+}
+#contactsContent .admin-lists-overview :is(h4, .admin-lists-step, .admin-lists-category > span, div > span) { color: #fff !important; }
+#contactsContent .admin-lists-overview .admin-lists-search { background: #fff !important; border-color: #e8dfec !important; color: #594660 !important; }
+#contactsContent .admin-lists-overview :is(input, select) { color: #35233f !important; }
