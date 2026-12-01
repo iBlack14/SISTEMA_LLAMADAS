@@ -22,6 +22,7 @@ let currentCallingContactId = null;
 let currentPhoneLinked = false;
 let latestSessionState = {};
 let messageContacts = [];
+let adminCallableLists = [];
 let campaignState = null;
 let reportRowsCache = [];
 let reportCacheSession = "";
@@ -57,5 +58,5 @@ let activePendingTeamId = "all";
 let currentImportFileName = "";
 let pdfLogoDataPromise = null;
 let callHistory = [];
-return { sessionCode, dashboardToken, pairQrObjectUrls, pairingStateSignature, pairingSlotsSnapshot, callCtx, callTimerId, callStartedAt, lastCallDuration, currentState, micEnabled, speakerEnabled, importPreviewData, importPreviewBatches, currentPage, currentCallingContactId, currentPhoneLinked, latestSessionState, messageContacts, campaignState, reportRowsCache, reportCacheSession, reportRequestSerial, reportPeriod, reportShiftId, reportListFilter, reportWorkerFilter, reportResultFilter, pendingCommandTimeouts, PAGE_SIZE, DASHBOARD_SESSION_KEY, DASHBOARD_TOKEN_PREFIX, DASHBOARD_CLIENT_KEY, dashboardClientId, TURN_PENDING_PREFIX, HIDDEN_ASSIGNED_RECORDS_PREFIX, PAIRING_LIST_ASSIGNMENTS_PREFIX, restoreAttempted, autoSessionRequested, pendingRecoveryRunning, normalCampaignResumeRequested, activePendingTeamId, currentImportFileName, pdfLogoDataPromise, callHistory };
+return { sessionCode, dashboardToken, pairQrObjectUrls, pairingStateSignature, pairingSlotsSnapshot, callCtx, callTimerId, callStartedAt, lastCallDuration, currentState, micEnabled, speakerEnabled, importPreviewData, importPreviewBatches, currentPage, currentCallingContactId, currentPhoneLinked, latestSessionState, messageContacts, adminCallableLists, campaignState, reportRowsCache, reportCacheSession, reportRequestSerial, reportPeriod, reportShiftId, reportListFilter, reportWorkerFilter, reportResultFilter, pendingCommandTimeouts, PAGE_SIZE, DASHBOARD_SESSION_KEY, DASHBOARD_TOKEN_PREFIX, DASHBOARD_CLIENT_KEY, dashboardClientId, TURN_PENDING_PREFIX, HIDDEN_ASSIGNED_RECORDS_PREFIX, PAIRING_LIST_ASSIGNMENTS_PREFIX, restoreAttempted, autoSessionRequested, pendingRecoveryRunning, normalCampaignResumeRequested, activePendingTeamId, currentImportFileName, pdfLogoDataPromise, callHistory };
 }

@@ -1,7 +1,7 @@
 import { nanoid } from "nanoid";
 import QRCode from "qrcode";
 import { bindDeviceToPairingSlot, clearDeviceFromPairingSlots, dedupePairingSlotDevices } from "../services/calls/pairing-lifecycle.js";
-import { normalizeBook, withProgress, uncalledContacts, excludeCalledPending, excludeBlockedPending, annualPhoneBlocks } from "../services/campaigns/contact-book.js";
+import { normalizeBook, withProgress, uncalledContacts, excludeCalledPending, excludeBlockedPending, annualPhoneBlocks, phoneKey } from "../services/campaigns/contact-book.js";
 import {
   ensureCampaign,
   getCampaignSnapshot,
@@ -158,6 +158,28 @@ runtime.app.post("/api/session/:code/workers/:workerId/start-independent", (req,
   const worker = (session.phoneWorkers || []).find((item) => item.id === workerId && item.connected && item.socketId);
   if (!worker) return res.status(404).json({ ok: false, error: "Telefono no conectado" });
   let submittedContacts = Array.isArray(req.body?.contacts) ? req.body.contacts : [];
+  const sourceSessionCode = String(req.body?.sourceSessionCode || "").trim();
+  const sourceListName = String(req.body?.sourceListName || "").trim();
+  if (!submittedContacts.length && sourceSessionCode && sourceListName && req.user?.role === "ADMINISTRADOR") {
+    const sourceBook = runtime.sessions.get(sourceSessionCode)?.contactBook;
+    if (sourceBook?.contacts?.length) {
+      const called = services.annualBlocks();
+      const blockedPhones = new Set(services.globalBlockedNumbers().map((entry) => phoneKey(entry.phone)));
+      submittedContacts = sourceBook.contacts
+        .filter((c) => {
+          if ((c.list || "Principal") !== sourceListName) return false;
+          const key = phoneKey(c.phone);
+          return Boolean(key && !called.has(key) && !blockedPhones.has(key));
+        })
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          phone: phoneKey(c.phone),
+          note: c.note || "",
+          list: sourceListName
+        }));
+    }
+  }
   if (!submittedContacts.length && session.contactBook?.contacts?.length) {
     const slot = (session.pairingSlots || []).find((s) => s.deviceId === workerId);
     const assignedList = session.contactBook?.preferences?.pairingListAssignments?.[slot?.id] || "";

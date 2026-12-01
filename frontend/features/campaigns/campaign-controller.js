@@ -51,11 +51,12 @@ function _renderCampaignPanelSync() {
     renderCampaignPanel._listsKey = listsCacheKey;
   }
   const availableLists = renderCampaignPanel._availableLists || [];
+  const hasAdminLists = (dashboardState.adminCallableLists || []).some(item => item.pending > 0);
   const availableWorkers = (dashboardState.latestSessionState?.phoneWorkers || []).filter((worker) => worker.connected && !worker.paused).length;
   if (refs.campaignStartBtn) {
     const campaignBusy = campaignStatus === "running" || assignmentsCount > 0;
-    refs.campaignStartBtn.disabled = campaignBusy || !availableLists.length || !availableWorkers;
-    refs.campaignStartBtn.title = !availableLists.length
+    refs.campaignStartBtn.disabled = campaignBusy || (!availableLists.length && !hasAdminLists) || !availableWorkers;
+    refs.campaignStartBtn.title = (!availableLists.length && !hasAdminLists)
       ? "Importa una lista de contactos primero."
       : !availableWorkers ? "No hay teléfonos conectados y disponibles. Revisa la conexión de la APK y pulsa Reconectar bridge." : campaignBusy ? "Detén o completa la campaña actual antes de iniciar otra." : "";
     if (refs.campaignStartHint) {
@@ -254,7 +255,21 @@ async function startCampaignRun() {
     dashboardActions.normalizeValidPeruPhone(contact.phone) && eligibleForGeneral(contact)
   );
   const listName = "Asignación automática";
-  if (!selectedContacts.length) {
+  const remoteSourceLists = [];
+  for (const { listName: assignedName, slot } of listAssignments) {
+    if (assignedName.startsWith("__user__:")) {
+      const [, srcCode, ...rest] = assignedName.split(":");
+      remoteSourceLists.push({ sessionCode: srcCode, listName: rest.join(":"), targetWorkerId: slot.deviceId });
+    }
+  }
+  if (!remoteSourceLists.length && !selectedContacts.length && Array.isArray(dashboardState.adminCallableLists)) {
+    for (const item of dashboardState.adminCallableLists) {
+      if (item.pending > 0 && item.sessionCode !== dashboardState.sessionCode) {
+        remoteSourceLists.push({ sessionCode: item.sessionCode, listName: item.listName, targetWorkerId: "" });
+      }
+    }
+  }
+  if (!selectedContacts.length && !remoteSourceLists.length) {
     setStatus(`La lista ${listName} no tiene contactos.`, true);
     return;
   }
@@ -266,6 +281,7 @@ async function startCampaignRun() {
   const data = await postCampaignAction("/campaign/start", {
     listName,
     maxAttempts: 2,
+    ...(remoteSourceLists.length ? { sourceLists: remoteSourceLists } : {}),
     contacts: selectedContacts.map((contact) => ({
       id: contact.id,
       name: contact.name,
@@ -283,7 +299,8 @@ async function startCampaignRun() {
       setStatus("La campaña se preparó, pero ningún equipo estaba disponible para recibir la primera llamada. Revisa el estado de los equipos e inténtalo nuevamente.", true);
       return;
     }
-    setStatus(`Llamada general iniciada: ${selectedContacts.length} contactos y ${dispatched} llamadas enviadas.`, true);
+    const totalContacts = Array.isArray(data.campaign?.contacts) ? data.campaign.contacts.length : selectedContacts.length;
+    setStatus(`Llamada general iniciada: ${totalContacts} contactos y ${dispatched} llamadas enviadas.`, true);
   }
 }
 

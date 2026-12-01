@@ -8,6 +8,18 @@ import { apiFetch as fetch, currentUser, bindAccountControls } from '../features
  * Se construye una vez por dashboard.
  */
 export function createDashboardLifecycle(dashboardState, dashboardActions) {
+  async function loadAdminCallableLists() {
+    if (currentUser?.role !== "ADMINISTRADOR") return;
+    try {
+      const res = await fetch("/api/admin/callable-lists", { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !Array.isArray(data.lists)) return;
+      dashboardState.adminCallableLists = data.lists;
+      dashboardActions.renderPairingSlotsOnly?.();
+      dashboardActions.renderCampaignPanel?.();
+    } catch { /* non-fatal */ }
+  }
+
   async function init() {
     console.log("Dashboard init starting...");
     // Authenticated accounts only load data from their authorized MySQL session.
@@ -21,11 +33,14 @@ export function createDashboardLifecycle(dashboardState, dashboardActions) {
     dashboardActions.syncAudioButtons();
     dashboardActions.renderCampaignPanel();
     dashboardActions.restoreSavedSession();
+    loadAdminCallableLists();
 
     // Initialize admin message contacts when messages view is shown
     document.addEventListener("panel:view", (e) => {
       if (e.detail === "messages" && dashboardActions.initMessageContactsAdmin) {
         dashboardActions.initMessageContactsAdmin();
+      } else if (e.detail === "calls") {
+        loadAdminCallableLists();
       }
     });
 

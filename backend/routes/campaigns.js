@@ -41,6 +41,28 @@ export function registerCampaigns(runtime, services) {
 runtime.app.post("/api/session/:code/campaign/start", async (req, res) => {
   const code = String(req.params.code || "").toUpperCase().trim();
   let contacts = Array.isArray(req.body?.contacts) ? req.body.contacts : [];
+  const sourceLists = Array.isArray(req.body?.sourceLists) ? req.body.sourceLists : [];
+  if (!contacts.length && sourceLists.length && req.user?.role === "ADMINISTRADOR") {
+    for (const item of sourceLists) {
+      const srcCode = String(item?.sessionCode || "").trim();
+      const srcList = String(item?.listName || "").trim();
+      const targetWorkerId = String(item?.targetWorkerId || "").trim();
+      if (!srcCode || !srcList) continue;
+      const srcBook = runtime.sessions.get(srcCode)?.contactBook;
+      if (!srcBook?.contacts?.length) continue;
+      for (const c of srcBook.contacts) {
+        if ((c.list || "Principal") !== srcList) continue;
+        contacts.push({
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          note: c.note || "",
+          list: srcList,
+          targetWorkerId
+        });
+      }
+    }
+  }
   if (!code) return res.status(400).json({ ok: false, error: "Code requerido" });
   if (!contacts.length) return res.status(400).json({ ok: false, error: "contacts requeridos" });
 

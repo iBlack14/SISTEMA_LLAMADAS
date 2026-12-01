@@ -119,10 +119,24 @@ function renderSingleSlot(slot, index, state, actions) {
   const paused = worker?.paused || state.campaignState?.pausedWorkerIds?.includes(slot.deviceId);
   const assignment = actions.getPairingListAssignments().find(item => item.slot.id === slot.id);
   const list = assignment?.listName || "";
-  const options = (Contacts.lists || []).filter(name => Contacts.contacts.some(c => (c.list || "Principal") === name));
-  if (list && !options.includes(list)) options.push(list);
+  const localOptions = (Contacts.lists || []).filter(name => Contacts.contacts.some(c => (c.list || "Principal") === name));
+  const adminLists = (Array.isArray(state.adminCallableLists) ? state.adminCallableLists : [])
+    .filter(item => item.sessionCode !== state.sessionCode);
+  const optionEntries = localOptions.map(name => ({ value: name, label: name }));
+  for (const item of adminLists) {
+    optionEntries.push({
+      value: item.key,
+      label: `${item.listName} · ${item.username} (${item.pending})`
+    });
+  }
+  if (list && !optionEntries.some(opt => opt.value === list)) {
+    optionEntries.push({ value: list, label: list.startsWith("__user__:") ? list.split(":").slice(2).join(":") : list });
+  }
   const active = (state.campaignState?.contacts || []).find(c => c.assignedWorkerId === slot.deviceId && ["dialing", "ringing", "in_call"].includes(c.status));
-  const pending = Contacts.contacts.filter(c => (c.list || "Principal") === list && !c.attempts && !actions.contactAnnualBlock(c)).length;
+  const remoteMatch = list.startsWith("__user__:") ? adminLists.find(item => item.key === list) : null;
+  const pending = remoteMatch
+    ? Number(remoteMatch.pending || 0)
+    : Contacts.contacts.filter(c => (c.list || "Principal") === list && !c.attempts && !actions.contactAnnualBlock(c)).length;
   const label = !assigned ? "Sin vincular" : !connected ? "Desconectado" : busy ? (answered ? "En llamada" : "Marcando") : paused ? "Detenido" : !list ? "Sin lista" : pending ? "Disponible" : "Sin contactos pendientes";
   const tone = !connected ? "offline" : busy ? (answered ? "active" : "dialing") : "ready";
   const voicemailDetected = connected && (active?.technicalResult === "buzon_de_voz" || (!busy && worker?.detectedVoicemail));
@@ -134,7 +148,7 @@ function renderSingleSlot(slot, index, state, actions) {
   const slotId = esc(slot.id);
   return `<article class="pairing-slot-card call-equipment-card ${assigned ? "is-assigned" : ""}" data-slot-id="${slotId}" data-tone="${tone}">
     <div class="call-equipment-heading"><strong>Equipo ${index + 1}${assigned ? ` <small>· ID ${esc(shortDeviceId(slot.deviceId))}</small>` : ""}</strong><span class="call-connection">${connected ? "Conectado" : assigned ? "Desconectado" : "QR"}</span></div>
-    ${assigned ? `<label class="call-equipment-list">Lista<select data-slot-list-select="${slotId}" data-worker-id="${workerId}" data-current-list="${esc(list)}" aria-label="Lista del equipo ${index + 1}" ${busy ? "disabled" : ""}><option value="">Sin lista</option>${options.map(name => `<option value="${esc(name)}" ${name === list ? "selected" : ""}>${esc(name)}</option>`).join("")}</select></label>
+    ${assigned ? `<label class="call-equipment-list">Lista<select data-slot-list-select="${slotId}" data-worker-id="${workerId}" data-current-list="${esc(list)}" aria-label="Lista del equipo ${index + 1}" ${busy ? "disabled" : ""}><option value="">Sin lista</option>${optionEntries.map(opt => `<option value="${esc(opt.value)}" ${opt.value === list ? "selected" : ""}>${esc(opt.label)}</option>`).join("")}</select></label>
     <div class="call-equipment-current"><div><strong>${label}</strong><span>${busy ? esc(active?.name || worker.companyName || "Contacto") : list ? `${pending.toLocaleString("es-PE")} contactos sin llamar` : "Selecciona una lista"}</span><small>${busy ? esc(active?.phone || worker.phoneNumber || "") : esc(slot.deviceName || worker?.name || "")}</small></div>${busy ? `<strong class="call-equipment-duration" data-started-at="${esc(worker.answeredAt || active?.startedAt || "")}">${actions.formatSeconds(worker.answeredAt ? Math.max(0, Math.floor((Date.now() - Date.parse(worker.answeredAt)) / 1000)) : Number(worker.durationSeconds || 0))}</strong>` : ""}</div>
     <div class="call-equipment-actions"><button data-independent-pairing-slot="${slotId}" data-worker-id="${workerId}" ${!connected || !list || busy ? "disabled" : ""}>Iniciar</button><button class="secondary" data-stop-pairing-slot="${slotId}" data-worker-id="${workerId}" ${!connected || paused ? "disabled" : ""}>Detener</button><button class="secondary" data-hangup-pairing-slot="${slotId}" data-worker-id="${workerId}" ${busy ? "" : "disabled"}>Colgar</button></div>
     <div class="call-equipment-detector" data-detector="${esc(detectorTone)}" role="status"><span>Buzón de voz</span><strong>${esc(detectorLabel)}</strong></div>

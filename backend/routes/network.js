@@ -1,6 +1,6 @@
 import path from "path";
 import { randomUUID } from "node:crypto";
-import { normalizeBook } from "../services/campaigns/contact-book.js";
+import { normalizeBook, phoneKey } from "../services/campaigns/contact-book.js";
 import { collectUsedBaseFingerprints, mergeImportedContactBatches } from "../services/contacts/import-contact-book.js";
 import { getContactByWorker, setWorkerPaused } from "../services/campaigns/campaign-manager.js";
 
@@ -20,6 +20,62 @@ const limaYearMonth = value => {
   const month = parts.find(part => part.type === "month")?.value;
   return year && month ? `${year}-${month}` : null;
 };
+
+runtime.app.get("/api/admin/callable-lists", runtime.auth.requireAdmin, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    const [rows] = await runtime.auth.pool.query(`SELECT u.id AS user_id,u.username,u.role,access.session_code
+      FROM auth_users u
+      JOIN (
+        SELECT user_id,session_code FROM auth_user_workspaces
+        UNION
+        SELECT user_id,session_code FROM auth_session_access
+      ) access ON access.user_id=u.id
+      ORDER BY u.username,access.session_code`);
+    const called = services.annualBlocks();
+    const blockedPhones = new Set(services.globalBlockedNumbers().map(entry => phoneKey(entry.phone)));
+    const lists = [];
+    const seenSessionList = new Set();
+    for (const row of rows) {
+      const sessionCode = String(row.session_code || "").trim();
+      if (!sessionCode) continue;
+      const book = runtime.sessions.get(sessionCode)?.contactBook;
+      if (!book?.contacts?.length) continue;
+      const byList = new Map();
+      for (const contact of book.contacts) {
+        const listName = String(contact.list || "Principal").trim() || "Principal";
+        let stats = byList.get(listName);
+        if (!stats) {
+          stats = { total: 0, pending: 0 };
+          byList.set(listName, stats);
+        }
+        stats.total += 1;
+        const key = phoneKey(contact.phone);
+        if (key && !called.has(key) && !blockedPhones.has(key)) {
+          stats.pending += 1;
+        }
+      }
+      for (const [listName, stats] of byList) {
+        const dedupeKey = `${sessionCode}:${listName}`;
+        if (seenSessionList.has(dedupeKey)) continue;
+        seenSessionList.add(dedupeKey);
+        lists.push({
+          key: `__user__:${sessionCode}:${listName}`,
+          sessionCode,
+          userId: row.user_id,
+          username: row.username,
+          role: row.role,
+          listName,
+          total: stats.total,
+          pending: stats.pending
+        });
+      }
+    }
+    return res.json({ ok: true, lists });
+  } catch (error) {
+    return res.status(503).json({ ok: false, error: error.message || "No se pudieron cargar las listas." });
+  }
+});
 
 runtime.app.get("/api/users/lists", runtime.auth.requireAdmin, async (_, res) => {
   res.setHeader("Cache-Control", "no-store");

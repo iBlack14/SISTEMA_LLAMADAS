@@ -115,6 +115,16 @@ async function startIndependentWorker(workerId) {
     setStatus("Selecciona una lista para este equipo antes de iniciar.", true);
     return;
   }
+  if (assignment.listName.startsWith("__user__:")) {
+    const [, sourceSessionCode, ...rest] = assignment.listName.split(":");
+    const sourceListName = rest.join(":");
+    const data = await dashboardActions.postCampaignAction(`/workers/${encodeURIComponent(workerId)}/start-independent`, {
+      sourceSessionCode,
+      sourceListName
+    });
+    if (data) setStatus(data.dispatched ? "Llamada independiente iniciada." : "Este teléfono no tiene contactos pendientes.", true);
+    return;
+  }
   const contacts = Contacts.contacts.filter((contact) =>
     (contact.list || "Principal") === assignment.listName
     && dashboardActions.normalizeValidPeruPhone(contact.phone)
@@ -197,9 +207,13 @@ async function skipWorkerList(slotId, workerId, currentList) {
 
 function getPairingListAssignments() {
   const contactLists = new Set(Contacts.contacts.map(contact => contact.list || "Principal"));
-  const listNames = (Contacts.lists || []).filter(name =>
-    name && (name !== "Principal" || contactLists.has("Principal"))
-  );
+  const adminRemoteKeys = (Array.isArray(dashboardState.adminCallableLists) ? dashboardState.adminCallableLists : [])
+    .filter(item => item.sessionCode !== dashboardState.sessionCode)
+    .map(item => item.key);
+  const listNames = [
+    ...(Contacts.lists || []).filter(name => name && (name !== "Principal" || contactLists.has("Principal"))),
+    ...adminRemoteKeys
+  ];
   const linkedSlots = dashboardState.pairingSlotsSnapshot.map((slot, slotIndex) => ({ slot, slotIndex }))
     .filter(({ slot }) => Boolean(slot?.deviceId));
   const linkedSlotIds = new Set(linkedSlots.map(({ slot }) => String(slot.id)));
