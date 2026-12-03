@@ -43,8 +43,11 @@ export function createAssignedLists(state, actions) {
     container.style.display = "block";
     const slots = state.pairingSlotsSnapshot || [];
     const workers = state.latestSessionState?.phoneWorkers || [];
-    const signature = JSON.stringify([Contacts.generation,team,category,page,query,state.campaignState?.updatedAt,
-      state.campaignState?.counts,workers.map(w => [w.id,w.activeContactId,w.callState]),slots.map(s=>s.deviceId),
+    // The table only needs a refresh when its classification/assignment changes.
+    // campaign.updatedAt and worker.callState also change on frequent phone
+    // heartbeats, causing needless operations requests that get canceled again.
+    const signature = JSON.stringify([Contacts.generation,team,category,page,query,
+      state.campaignState?.counts,workers.map(w => [w.id,w.activeContactId]),slots.map(s=>s.deviceId),
       state.latestSessionState?.blockedNumbers?.length]);
     if (signature === key) return;
     key = signature;
