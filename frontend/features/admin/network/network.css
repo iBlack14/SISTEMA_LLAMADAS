@@ -571,13 +571,21 @@ h3 {
 }
 
 .indicator .orb-connection[data-connection=connected] {
-  background: var(--tone-active);
+  background: var(--tone-ready);
   color: #fff;
+  box-shadow: inset 0 1px rgba(255, 255, 255, .24), 0 0 14px rgba(0, 230, 118, .3);
 }
 
 .indicator .orb-connection[data-connection=disconnected] {
-  background: #b91c1c;
+  background: var(--tone-offline);
   color: #fff;
+  box-shadow: inset 0 1px rgba(255, 255, 255, .2), 0 0 14px rgba(255, 23, 68, .34);
+}
+
+.indicator .orb-connection[data-connection=unknown] {
+  background: var(--tone-unknown);
+  color: #fff;
+  box-shadow: inset 0 1px rgba(255, 255, 255, .22), 0 0 12px rgba(156, 163, 175, .24);
 }
 
 .indicator[data-tone=offline] .orb-sub {
