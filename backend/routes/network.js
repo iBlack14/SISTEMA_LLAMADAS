@@ -96,6 +96,7 @@ runtime.app.get("/api/users/lists", runtime.auth.requireAdmin, async (_, res) =>
     }
     const users = [...usersById.values()];
     const activeCodes = [...new Set(rows.map(row => row.session_code).filter(Boolean))];
+    await Promise.all(activeCodes.map(code => services.ensureContactBook?.(code)));
     const booksByCode = new Map(activeCodes.map(code => [code, runtime.sessions.get(code)?.contactBook]));
     for (const row of rows) {
       if (!row.session_code) continue;
@@ -246,6 +247,7 @@ runtime.app.get("/api/users/:id/contact-book", runtime.auth.requireAdmin, async 
       ) access ON access.user_id=u.id WHERE u.id=?`, [userId, userId, userId]);
     if (!rows.length) return res.status(404).json({ ok: false, error: "Usuario no encontrado." });
     const sessionCodes = [...new Set(rows.map(row => row.session_code).filter(Boolean))];
+    await Promise.all(sessionCodes.map(code => services.ensureContactBook?.(code)));
     const books = new Map();
     for (const code of sessionCodes) {
       const book = runtime.sessions.get(code)?.contactBook;
@@ -324,6 +326,7 @@ runtime.app.get("/api/users/me/contact-book", async (req, res) => {
       ) access ON access.user_id=u.id WHERE u.id=?`, [userId, userId, userId]);
     if (!rows.length) return res.status(404).json({ ok: false, error: "Usuario no encontrado." });
     const sessionCodes = [...new Set(rows.map(row => row.session_code).filter(Boolean))];
+    await Promise.all(sessionCodes.map(code => services.ensureContactBook?.(code)));
     const books = new Map();
     for (const code of sessionCodes) {
       const book = runtime.sessions.get(code)?.contactBook;
