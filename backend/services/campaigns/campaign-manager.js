@@ -406,9 +406,13 @@ export function pickNextContact(session, workerId = "") {
     : "";
   // Aggregate campaign names do not correspond to a contact-book list.
   const aggregateCampaign = ["Asignación automática", "Pendientes del turno"].includes(campaign.listName);
-  const listFilter = contact =>
-    (!campaign.listName || aggregateCampaign || (contact.list || "Principal") === campaign.listName) &&
-    (!assignedList || (contact.list || "Principal") === assignedList);
+  // A worker's explicit pairing-list assignment is authoritative. The shared
+  // campaign can retain a prior listName after an independent list is started.
+  const listFilter = assignedList
+    ? contact => (contact.list || "Principal") === assignedList
+    : campaign.listName && !aggregateCampaign
+      ? contact => (contact.list || "Principal") === campaign.listName
+      : () => true;
 
   // Single-pass selection: detect whether any contact targets a worker while
   // finding the first pending / retry_pending candidate for both modes.
