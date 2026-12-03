@@ -166,7 +166,7 @@ async function skipWorkerList(slotId, workerId, currentList) {
   if (!slotId || !workerId || !currentList) return;
   const assignments = getPairingListAssignments();
   const usedLists = new Set(assignments.map((item) => item.listName));
-  if (!Contacts.pendingByList) await Contacts.readOperations({team:"all",category:"pending",offset:0});
+  if (!Contacts.pendingByList) await Contacts.readOperations({team:"all",category:"pending",offset:0,statsOnly:1});
   const nextList = Contacts.lists.find((listName) =>
     listName !== currentList
     && !usedLists.has(listName)

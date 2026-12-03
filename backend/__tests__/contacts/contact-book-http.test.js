@@ -13,7 +13,9 @@ test("contact book HTTP: access, literal search, cursor, progress and scoped edi
   app.use(express.json());
   app.use((req,res,next) => { if (req.headers.user) req.user = {id:req.headers.user}; next(); });
   const contacts = Array.from({length:205}, (_,i) => ({id:`id${i}`,phone:String(900000000+i),name:i ? `Test ${i}` : `A%_'"Z`}));
-  const session = {dashboardToken:"test",contactBook:normalizeBook({contacts}),contactBookRevision:1};
+  const session = {dashboardToken:"test",contactBook:normalizeBook({contacts,
+    preferences:{pairingListAssignments:{slot1:"Principal"}}}),contactBookRevision:1,
+    pairingSlots:[{id:"slot1",deviceId:"dev1"}]};
   const persistence = new SessionPersistence(undefined,{env:{},databaseOnly:false});
   persistence.save = async () => {};
   persistence.records.set("attempt",{code:"ABC",row:{phone:contacts[0].phone,startedAt:"2022-01-01",technicalResult:"numero_incorrecto"}});
@@ -55,6 +57,20 @@ test("contact book HTTP: access, literal search, cursor, progress and scoped edi
   assert.equal((await fetch(base+"/contacts?cursor=invalid",{headers})).status,400);
   const beyond = Buffer.from(JSON.stringify({position:999,id:"id"})).toString("base64url");
   assert.deepEqual((await get("/contacts?cursor="+beyond)).items,[]);
+  const operations = await get("/operations");
+  assert.deepEqual(operations.counts,{pending:204,active:0,finished:1});
+  assert.equal(operations.pendingByList.Principal,204);
+  assert.equal(operations.total,204);
+  assert.equal(operations.items.length,25);
+  assert.equal(operations.items[0].team,"dev1");
+  assert.equal((await get("/operations?category=finished")).total,1);
+  assert.equal((await get("/operations?q=Test+204")).items[0].contact.name,"Test 204");
+  assert.equal((await get("/operations?team=other")).total,0);
+  const statsOnly = await get("/operations?statsOnly=1");
+  assert.deepEqual(statsOnly.items,[]);
+  assert.equal(statsOnly.total,204);
+  assert.deepEqual(statsOnly.counts,{pending:204,active:0,finished:1});
+  assert.equal((await fetch(base+"/operations?statsOnly=2",{headers})).status,400);
   const edit = revision => fetch(base,{method:"PATCH",headers,body:JSON.stringify({revision,action:"edit",id:"id204",contact:{name:"Edited"}})});
   assert.equal((await edit(1)).status,200);
   assert.equal((await edit(1)).status,409);

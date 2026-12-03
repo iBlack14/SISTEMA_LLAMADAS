@@ -2,6 +2,7 @@ import path from "path";
 import { randomUUID } from "node:crypto";
 import { normalizeBook, phoneKey } from "../services/campaigns/contact-book.js";
 import { collectUsedBaseFingerprints, mergeImportedContactBatches } from "../services/contacts/import-contact-book.js";
+import { clearOperationsCache } from "../services/contacts/operations-page.js";
 import { getContactByWorker, setWorkerPaused } from "../services/campaigns/campaign-manager.js";
 
 /**
@@ -390,6 +391,7 @@ runtime.app.post("/api/users/:id/contact-book/import", runtime.auth.requireAdmin
       await runtime.persistence.save(runtime.sessions, [code]);
       return { summary, total: session.contactBook.contacts.length, revision: session.contactBookRevision };
     });
+    clearOperationsCache(code);
     if (runtime.io) runtime.io.to(code).emit("contact-book:changed", { revision: result.revision });
     return res.json({ ok: true, ...result.summary, total: result.total, revision: result.revision });
   } catch (error) {

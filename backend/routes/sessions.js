@@ -1,6 +1,6 @@
 import { nanoid } from "nanoid";
 import { editBook } from "../services/contacts/edit-book.js";
-import { operationsPage } from "../services/contacts/operations-page.js";
+import { operationsPage, clearOperationsCache } from "../services/contacts/operations-page.js";
 import { normalizeBook, withProgress, uncalledContacts, excludeCalledPending, excludeBlockedPending, annualPhoneBlocks, phoneKey } from "../services/campaigns/contact-book.js";
 import { collectUsedBaseFingerprints, mergeImportedContactBatches } from "../services/contacts/import-contact-book.js";
 import {
@@ -139,12 +139,15 @@ runtime.app.get("/api/session/:code/contact-book/contacts", async (req, res) => 
 });
 
 runtime.app.get("/api/session/:code/contact-book/operations", async (req,res) => {
-  const {team="all",category="pending",q="",offset="0"} = req.query;
+  res.setHeader("Cache-Control","no-store");
+  const {team="all",category="pending",q="",offset="0",statsOnly="0"} = req.query;
   if (typeof team !== "string" || typeof q !== "string" || !["active","pending","finished"].includes(category) ||
-      !/^\d+$/.test(offset) || !Number.isSafeInteger(Number(offset))) return res.status(400).json({ok:false,error:"Filtro inválido."});
+      !/^\d+$/.test(offset) || !Number.isSafeInteger(Number(offset)) || !["0","1"].includes(statsOnly)) {
+    return res.status(400).json({ok:false,error:"Filtro inválido."});
+  }
   try {
     const page = await operationsPage(runtime,services,req.params.code.toUpperCase().trim(),req.dashboardSession,
-      {team,category,q:q.toLowerCase().trim(),offset:Number(offset)});
+      {team,category,q:q.toLowerCase().trim(),offset:Number(offset),statsOnly:statsOnly==="1"});
     res.json({ok:true,...page});
   } catch { res.status(503).json({ok:false,error:"No se pudieron cargar las listas asignadas."}); }
 });
@@ -181,6 +184,7 @@ runtime.app.patch("/api/session/:code/contact-book", async (req, res) => {
       }
       return session.contactBookRevision;
     });
+    if (["add","edit","delete","deleteList"].includes(req.body?.action)) clearOperationsCache(code);
     if (runtime.io) runtime.io.to(code).emit("contact-book:changed", { revision });
     res.json({ok:true,revision});
   } catch (error) {
@@ -228,6 +232,7 @@ runtime.app.post("/api/session/:code/contact-book/import", async (req, res) => {
       await runtime.persistence.save(runtime.sessions, [code]);
       return { revision: session.contactBookRevision, batches: merged.batches, total: book.contacts.length };
     });
+    clearOperationsCache(code);
     if (runtime.io) runtime.io.to(code).emit("contact-book:changed", { revision: result.revision });
     return res.json({ok:true,...result});
   } catch (error) {
