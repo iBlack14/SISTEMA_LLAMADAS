@@ -12,6 +12,14 @@ let transport, connectionKey, loading, ready = false;
 let queue = Promise.resolve();
 let refreshSequence = 0;
 
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, stableValue(value[key])]));
+  }
+  return value;
+}
+
 export const getRevision = () => revision;
 export const isDatabaseReady = () => ready;
 export const getPreference = (key, fallback = null) => structuredClone(preferences[key] ?? fallback);
@@ -117,7 +125,7 @@ let preferenceDebounceTimer = null;
 const preferencePending = new Map();
 
 export function setPreference(key,value) {
-  if (!ready || JSON.stringify(preferences[key]) === JSON.stringify(value)) return;
+  if (!ready || JSON.stringify(stableValue(preferences[key])) === JSON.stringify(stableValue(value))) return;
   preferences[key] = structuredClone(value);
   preferencePending.set(key, value);
   if (preferenceDebounceTimer) clearTimeout(preferenceDebounceTimer);
