@@ -748,8 +748,8 @@ function renderDetails() {
                   <tr>
                     <td class="report-select-cell"><input type="checkbox" data-select-contact="${reportState.esc(String(contact.id))}"
                       aria-label="Seleccionar ${reportState.esc(contact.name)} ${reportState.esc(contact.phone)}"
-                      ${!allMode && rowReport.id === report.id && canSelect(contact) ? "" : `disabled title="${allMode ? "Elige un rubro específico para seleccionar contactos" : "Número bloqueado, inoperable o de otro rubro"}"`}
-                      ${rowReport.id === report.id && reportState.selectedContactIds.has(String(contact.id)) ? "checked" : ""} /></td>
+                      ${canSelect(contact) ? "" : `disabled title="${contact.doNotCall || ["numero_inexistente", "numero_incorrecto"].includes(contact.technicalResult) ? "NO VOLVER A LLAMAR" : contact.manualBlocked ? "BLOQUEADO" : "INOPERABLE"}"`}
+                      ${reportState.selectedContactIds.has(String(contact.id)) ? "checked" : ""} /></td>
                     <td>${reportState.tablePage * rowsPerPage + index + 1}</td>
                     ${allMode ? `<td>${reportState.esc(rowReport.owner || "—")}</td>` : ""}
                     <td>${reportState.esc(contact.list || rowReport.rubro)}</td>
