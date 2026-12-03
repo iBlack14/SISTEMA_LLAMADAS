@@ -1,8 +1,21 @@
 const form = document.getElementById("loginForm");
 const button = document.getElementById("loginButton");
 const error = document.getElementById("loginError");
+const username = document.getElementById("username");
 const password = document.getElementById("password");
 const togglePassword = document.getElementById("togglePassword");
+const remember = document.getElementById("rememberMe");
+const REMEMBER_KEY = "calls-auth-remember";
+
+// Restaura el usuario recordado, si lo hay.
+try {
+  const saved = JSON.parse(localStorage.getItem(REMEMBER_KEY) || "null");
+  if (saved && saved.username) {
+    username.value = saved.username;
+    if (remember) remember.checked = true;
+  }
+} catch { /* ignore invalid remember-me state */ }
+
 togglePassword.addEventListener("click", () => {
   const visible = password.type === "password";
   password.type = visible ? "text" : "password";
@@ -11,6 +24,7 @@ togglePassword.addEventListener("click", () => {
   togglePassword.setAttribute("aria-label", label);
   togglePassword.title = label;
 });
+
 form.addEventListener("submit", async event => {
   event.preventDefault();
   button.disabled = true;
@@ -25,6 +39,14 @@ form.addEventListener("submit", async event => {
     form.password.value = "";
     try { sessionStorage.setItem("calls-auth-bootstrap", JSON.stringify({ user: data.user, csrfToken: data.csrfToken })); }
     catch { /* the dashboard will validate the session through /api/auth/me */ }
+    // Persiste el nombre de usuario solo si el usuario pidió "Recordarme".
+    try {
+      if (remember && remember.checked) {
+        localStorage.setItem(REMEMBER_KEY, JSON.stringify({ username: form.username.value }));
+      } else {
+        localStorage.removeItem(REMEMBER_KEY);
+      }
+    } catch { /* storage may be disabled */ }
     if (typeof BroadcastChannel === "function") {
       const channel = new BroadcastChannel("calls-account");
       channel.postMessage("changed");
