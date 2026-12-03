@@ -39,6 +39,16 @@
 #callsContent .call-equipment-duration { font-variant-numeric: tabular-nums; }
 #callsContent .call-equipment-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 #callsContent .call-equipment-actions button { padding: 7px 8px; border-radius: 9px; }
+#callsContent .call-equipment-actions button:disabled {
+  background: #f5f2f6 !important;
+  border-color: #e8dfec !important;
+  box-shadow: none !important;
+  color: #a99eae !important;
+  cursor: not-allowed;
+  filter: none;
+  opacity: 1;
+  transform: none;
+}
 #callsContent .call-equipment-detector { display: grid; gap: 5px; padding: 10px 12px; border: 1px solid #ffffff22; border-radius: 10px; background: #ffffff06; }
 #callsContent .call-equipment-detector > span { font-size: 11px; color: var(--calls-muted); }
 #callsContent .call-equipment-detector > strong { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
