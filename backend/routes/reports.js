@@ -272,7 +272,8 @@ runtime.app.post(
         String(req.user?.role || "").toUpperCase() === "ADMINISTRADOR") {
       const targetCode = idPrefix[1];
       const targetSession = runtime.sessions.get(targetCode);
-      if (!targetSession || !await runtime.auth.canAccess(req.user, targetCode)) {
+      const isAdmin = String(req.user?.role || "").toUpperCase() === "ADMINISTRADOR";
+      if (!targetSession || (!isAdmin && !await runtime.auth.canAccess(req.user, targetCode))) {
         return res.status(403).json({ ok: false, error: "No tienes acceso a la sesión del reporte." });
       }
       code = targetCode;
