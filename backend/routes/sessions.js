@@ -97,6 +97,47 @@ runtime.app.get("/api/session/:code/contact-book", async (req, res) => {
   } catch { res.status(503).json({ok:false,error:"No se pudo cargar la base desde MySQL."}); }
 });
 
+runtime.app.get("/api/session/:code/contact-book/contacts", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const session = req.dashboardSession;
+  const code = String(req.params.code).toUpperCase().trim();
+  const { list, q = "", limit: rawLimit = "50", cursor: token } = req.query;
+  if ((list !== undefined && typeof list !== "string") || typeof q !== "string" ||
+      typeof rawLimit !== "string" || !/^-?\d+$/.test(rawLimit)) {
+    return res.status(400).json({ok:false,error:"Parámetros de búsqueda o límite inválidos."});
+  }
+  const limit = Math.min(200, Math.max(1, Number(rawLimit)));
+  let cursor = null;
+  if (token !== undefined) {
+    try {
+      if (typeof token !== "string" || token.length > 4096) throw new Error();
+      const bytes = Buffer.from(token, "base64url");
+      if (bytes.toString("base64url") !== token) throw new Error();
+      cursor = JSON.parse(bytes.toString("utf8"));
+      if (!Number.isSafeInteger(cursor.position) || cursor.position < 0 ||
+          typeof cursor.id !== "string" || !cursor.id || cursor.id.length > 191) throw new Error();
+    } catch {
+      return res.status(400).json({ok:false,error:"Cursor inválido."});
+    }
+  }
+  try {
+    const { revision, total, rows } = await runtime.persistence.getContactBookPage(code, session,
+      { list, q: q.trim().toLowerCase(), limit, cursor });
+    const hasMore = rows.length > limit;
+    if (hasMore) rows.pop();
+    const contacts = rows.map(row => row.contact);
+    const phones = new Set(contacts.map(contact => phoneKey(contact.phone)));
+    const progress = await runtime.persistence.getContactProgress(code, phones);
+    const blocks = phones.size ? services.annualBlocks(phones) : new Map();
+    const { contacts: items } = withProgress({contacts, calledCounts:{}, callDurations:{}, contactRowStatus:{}}, progress, blocks);
+    const last = rows.at(-1);
+    const nextCursor = hasMore ? Buffer.from(JSON.stringify({position:last.position,id:last.id})).toString("base64url") : null;
+    res.json({ok:true, revision, items, total, nextCursor});
+  } catch {
+    res.status(503).json({ok:false,error:"No se pudo consultar la página de contactos."});
+  }
+});
+
 runtime.app.put("/api/session/:code/contact-book", async (req, res) => {
   const code = String(req.params.code).toUpperCase().trim();
   const session = runtime.sessions.get(code);
