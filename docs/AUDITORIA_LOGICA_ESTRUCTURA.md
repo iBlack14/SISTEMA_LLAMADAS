@@ -40,7 +40,7 @@ El historial se reintenta durante la vida del proceso, pero `docs/CALL_HISTORY.m
 
 El arranque inicializa el esquema de historial y lee las marcas de migración (`backend/shared/persistence.js:380-403, 431-481`). Hay migraciones de datos separadas en `backend/scripts/` y `migrations/`; antes de ejecutarlas en producción se debe seguir el respaldo y el procedimiento descrito en la documentación de despliegue. No se evaluó aquí una base real ni el resultado de migraciones en EasyPanel.
 
-## Estructura observada
+## Estructura observadaa
 
 - **Composición:** `backend/index.js` inicia `createRuntime`; `backend/create-runtime.js` ensambla servicios y registra rutas/sockets. El acceso a MySQL y el `listen()` quedan en `backend/lifecycle/runtime-lifecycle.js`.
 - **Dominios:** rutas, sockets, sesión, campañas, llamadas, reportes, red, autenticación y persistencia tienen carpetas diferenciadas. `docs/architecture/README.md` describe sus responsabilidades y contratos.

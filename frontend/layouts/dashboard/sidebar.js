@@ -219,7 +219,7 @@ async function navigate(view, { history = true, scroll = true } = {}) {
         await initNetwork?.();
       }
       if (view === "devices") {
-        const devices = await import("../../features/admin/devices/devices-page.js?v=20261203-device-ids-numeric-reports");
+        const devices = await import("../../features/admin/devices/devices-page.js?v=20261203-device-ids-numeric-reports-short-android");
         await devices.initDevicesPage?.();
       }
       if (view === "users") {
