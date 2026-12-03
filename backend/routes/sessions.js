@@ -73,6 +73,7 @@ runtime.app.post("/api/session/:code/message-contacts/update", async (req, res) 
   }
 });
 runtime.app.get("/api/session/:code/contact-book", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   const startedAt = Date.now();
   const code = String(req.params.code).toUpperCase().trim();
   const session = runtime.sessions.get(code);

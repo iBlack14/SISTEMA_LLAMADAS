@@ -12,7 +12,7 @@ import { createDialogs } from "../shared/ui/dialogs.js";
 import { createImportActions } from "../features/contacts/import/import-actions.js";
 import { createContactsView } from "../features/contacts/contacts-view.js";
 import { createAudioControls } from "../features/calls/audio/audio-controls.js";
-import { createWorkspaceController } from "../features/workspace/workspace-controller.js?v=20261202-start-click-load";
+import { createWorkspaceController } from "../features/workspace/workspace-controller.js?v=20261203-contact-book-no-cache";
 import { createCampaignController } from "../features/campaigns/campaign-controller.js";
 import { createDeviceControls } from "../features/devices/device-controls.js";
 import { createBlockedController } from "../features/blocked-numbers/blocked-controller.js";
