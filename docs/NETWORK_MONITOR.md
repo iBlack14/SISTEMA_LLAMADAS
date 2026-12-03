@@ -38,7 +38,11 @@ primer vínculo observado. No asigna empleados ni crea turnos. Los registros
 sin dispositivo están «Sin vincular». Un dispositivo desvinculado conserva su
 identidad histórica; los dispositivos adicionales se notifican fuera del cupo.
 Antes de usar equipos reales se debe confirmar la numeración física y la
-estabilidad de su identificador Android. No hay una interfaz de reasignación.
+estabilidad de su identificador Android. La vista `Admin → Dispositivos`
+permite asignar un **ID manual** (por ejemplo `1`) a cada teléfono vinculado;
+ese ID es una etiqueta de los paneles y no reemplaza el `deviceId` de Android,
+que se conserva para no perder el historial de llamadas. El número de equipo
+se sigue cambiando desde Núcleo de Red.
 
 El servidor mantiene observaciones separadas del estado optimista de campañas.
 Solo `phone:status`, recibido desde un socket vinculado y autenticado como

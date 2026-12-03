@@ -25,8 +25,16 @@
       "path": "/api/network/reconnect"
     },
     {
+      "method": "PATCH",
+      "path": "/api/network/devices/:deviceId"
+    },
+    {
       "method": "GET",
       "path": "/nucleo-red"
+    },
+    {
+      "method": "GET",
+      "path": "/dispositivos"
     },
     {
       "method": "GET",

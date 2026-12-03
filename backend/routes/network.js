@@ -461,6 +461,28 @@ runtime.app.get("/api/network/equipment/:number", runtime.auth.requireAdmin, asy
   } catch { res.status(503).json({ ok: false, error: "No se pudo consultar el equipo." }); }
 });
 
+runtime.app.patch("/api/network/devices/:deviceId", runtime.auth.requireAdmin, runtime.auth.csrf, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const deviceId = String(req.params.deviceId || "").trim();
+  const displayId = String(req.body?.displayId ?? "").trim();
+  if (!deviceId || deviceId.length > 191) {
+    return res.status(400).json({ ok: false, error: "Dispositivo no válido." });
+  }
+  if (displayId && !/^[A-Za-z0-9._-]{1,32}$/.test(displayId)) {
+    return res.status(400).json({ ok: false, error: "El ID debe tener de 1 a 32 caracteres: letras, números, punto, guion o guion bajo." });
+  }
+  try {
+    const snapshot = await runtime.network.setDisplayId(deviceId, displayId);
+    runtime.network.broadcast(snapshot);
+    const code = runtime.network.candidates().get(deviceId)?.code;
+    if (code) services.emitState(code);
+    const equipment = snapshot.equipment.find(item => item.deviceId === deviceId) || null;
+    return res.json({ ok: true, deviceId, displayId: displayId || null, snapshot, equipment });
+  } catch (error) {
+    return res.status(error.status || 503).json({ ok: false, error: error.message || "No se pudo guardar el ID del dispositivo." });
+  }
+});
+
 function equipmentListTarget(deviceId) {
   const candidate = runtime.network.candidates().get(deviceId);
   if (!candidate) throw Object.assign(new Error("El teléfono ya no está vinculado."), { status: 409 });
@@ -697,6 +719,11 @@ runtime.app.post("/api/network/reconnect", runtime.auth.requireAdmin, async (req
 });
 
 runtime.app.get("/nucleo-red", runtime.auth.requireAdmin, (_, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(runtime.paths.dashboardPage);
+});
+
+runtime.app.get("/dispositivos", runtime.auth.requireAdmin, (_, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(runtime.paths.dashboardPage);
 });

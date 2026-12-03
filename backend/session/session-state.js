@@ -155,7 +155,10 @@ function emitState(code) {
     },
     phoneDevice: session.phoneDevice,
     phoneWorkers,
-    pairingSlots: session.pairingSlots || [],
+    pairingSlots: (session.pairingSlots || []).map((slot) => ({
+      ...slot,
+      displayId: slot.deviceId ? String(runtime.network?.displayIdFor?.(slot.deviceId) || "") : ""
+    })),
     blockedNumbers,
     callState: session.callState,
     lastNumber: session.lastNumber,

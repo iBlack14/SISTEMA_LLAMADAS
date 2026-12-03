@@ -45,6 +45,7 @@ runtime.app.get("/api/pairing/:code", runtime.pairingRateLimit, (req, res) => {
     label: slot.label,
     link: services.getPairingLink(req, code, slot.token),
     deviceId: slot.deviceId || "",
+    displayId: slot.deviceId ? String(runtime.network?.displayIdFor?.(slot.deviceId) || "") : "",
     deviceName: slot.deviceName || "",
     linkedAt: slot.linkedAt || null,
     connected: Boolean((session.phoneWorkers || []).some((worker) => worker.pairingSlotId === slot.id && worker.connected && worker.socketId))

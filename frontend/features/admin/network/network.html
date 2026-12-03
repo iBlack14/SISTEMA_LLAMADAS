@@ -11,14 +11,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/features/admin/network/network.css?v=20261127-main-width">
+  <link rel="stylesheet" href="/features/admin/network/network.css?v=20261203-device-ids">
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/layouts/dashboard/sidebar.css?v=20261127-white-text">
   <link rel="stylesheet" href="/features/admin/network/network-light.css?v=20261202-solid">
   <script>document.documentElement.classList.add("has-viavox-sidebar");</script>
-  <script type="module" src="/layouts/dashboard/sidebar.js?v=20261124-voice-retention"></script>
+  <script type="module" src="/layouts/dashboard/sidebar.js?v=20261203-device-ids"></script>
   <script src="/socket.io/socket.io.js" defer></script>
-  <script type="module" src="/features/admin/network/network-page.js?v=20261202-list-state"></script>
+  <script type="module" src="/features/admin/network/network-page.js?v=20261203-device-ids"></script>
 </head>
 
 <body>
@@ -34,6 +34,8 @@
       <a class="viavox-nav-item" data-view="reservations" href="/reservas">RESERVA DE CONTACTO</a>
       <a class="viavox-nav-item" data-view="blocked" href="/bloqueos">PANEL DE BLOQUEOS</a>
       <a class="viavox-nav-item" data-view="messages" href="/mensajes">PANEL DE MENSAJES</a>
+      <a id="adminLink" class="viavox-nav-item" data-view="network" href="/nucleo-red" hidden>NÚCLEO DE RED</a>
+      <a id="sidebarDevices" class="viavox-nav-item" data-view="devices" href="/dispositivos" hidden>DISPOSITIVOS</a>
       <a id="sidebarVoice" class="viavox-nav-item" data-view="voice" href="/voz" hidden>PANEL DE VOZ</a>
       <a id="sidebarSettings" class="viavox-nav-item" data-view="settings" href="/configuracion"
         hidden>CONFIGURACIÓN</a>
@@ -132,6 +134,54 @@
       </section>
       <footer>Los estados dependen de la conexión de cada equipo. Horas de Lima.</footer>
     </div>
+
+    <!-- DISPOSITIVOS VIEW -->
+    <section id="devicesView" class="devices-view-section" aria-labelledby="devicesTitle" hidden>
+      <div class="devices-view-nav">
+        <button id="devicesBackBtn" class="button secondary" type="button">← VOLVER AL NÚCLEO DE RED</button>
+      </div>
+      <div class="devices-view-card">
+        <div class="devices-view-header">
+          <div class="devices-view-heading">
+            <span class="devices-view-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                stroke-linejoin="round">
+                <rect x="6" y="2" width="12" height="20" rx="2.5" />
+                <path d="M10 5h4M11 18h2" />
+              </svg>
+            </span>
+            <div>
+              <span class="devices-view-eyebrow">ADMINISTRACIÓN DE EQUIPOS</span>
+              <h2 id="devicesTitle">Dispositivos</h2>
+              <p>Asigna un ID manual a cada teléfono vinculado para reconocerlo en Llamadas y Núcleo de Red.</p>
+            </div>
+          </div>
+          <span id="devicesCount" class="devices-count" role="status">—</span>
+        </div>
+        <p id="devicesMessage" class="notice" role="status" hidden></p>
+        <p id="devicesError" class="notice error" role="alert" hidden></p>
+        <div class="devices-toolbar">
+          <button id="devicesRefresh" class="button secondary" type="button">↻ Actualizar</button>
+          <span id="devicesLoading" class="muted" role="status">Cargando dispositivos…</span>
+        </div>
+        <div class="devices-table-wrap" tabindex="0" role="region" aria-label="Dispositivos vinculados">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Equipo</th>
+                <th scope="col">Dispositivo</th>
+                <th scope="col">Android ID</th>
+                <th scope="col">ID manual</th>
+                <th scope="col">Estado</th>
+              </tr>
+            </thead>
+            <tbody id="devicesRows"></tbody>
+          </table>
+        </div>
+        <p id="devicesEmpty" class="empty" role="status" hidden>No hay dispositivos vinculados.</p>
+        <p class="devices-footnote">El ID manual identifica el teléfono en los paneles. El identificador Android se conserva para no perder el historial de llamadas.</p>
+      </div>
+    </section>
 
     <!-- USUARIOS VIEW (SECCIÓN INDEPENDIENTE) -->
     <section id="usersView" class="users-view-section" aria-labelledby="usersTitle" hidden>

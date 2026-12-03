@@ -9,6 +9,7 @@ const displayState = state => state === "in_call" ? "in_call" : activeStates.has
 const timestamp = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
 const iso = value => value ? new Date(value).toISOString() : null;
 const isTest = id => /^(android-test-|TEST-|SIM-)/.test(id);
+const DISPLAY_ID_PATTERN = /^[A-Za-z0-9._-]{1,32}$/;
 const EMPTY_METRICS = summarizeAttempts([]);
 const EMPTY_HISTORY_VERSION = createHash("sha256").update("[]").digest("hex").slice(0, 24);
 
@@ -65,6 +66,12 @@ export class NetworkMonitor {
     try {
       await this.pool.query("ALTER TABLE admin_network_devices ADD COLUMN connected_at DATETIME(3) NULL, ADD COLUMN disconnected_at DATETIME(3) NULL");
     } catch { /* columnas ya existentes */ }
+    try {
+      await this.pool.query("ALTER TABLE admin_network_devices ADD COLUMN display_id VARCHAR(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL");
+    } catch { /* columna ya existente */ }
+    try {
+      await this.pool.query("ALTER TABLE admin_network_devices ADD UNIQUE KEY uq_admin_network_display_id (display_id)");
+    } catch { /* índice ya existente o IDs duplicados en datos antiguos */ }
     const [rows] = await this.pool.query("SELECT * FROM admin_network_devices ORDER BY position");
     this.registry = rows;
     for (const r of rows) {
@@ -82,6 +89,54 @@ export class NetworkMonitor {
     const operation = this.chain.then(() => this.persistPositionChange(fromNumber, toNumber, expectedDeviceId));
     this.chain = operation.catch(() => {});
     return operation;
+  }
+
+  displayIdFor(deviceId) {
+    const id = String(deviceId || "").trim();
+    if (!id) return "";
+    const row = this.registry.find(item => item.device_id === id);
+    return String(row?.display_id || "").trim();
+  }
+
+  setDisplayId(deviceId, displayId) {
+    const operation = this.chain.then(() => this.persistDisplayId(deviceId, displayId));
+    this.chain = operation.catch(() => {});
+    return operation;
+  }
+
+  async persistDisplayId(deviceId, displayId) {
+    const id = String(deviceId || "").trim();
+    if (!id) throw Object.assign(new Error("Dispositivo no válido."), { status: 400 });
+    if (!this.pool?.query) throw Object.assign(new Error("La base de datos no admite IDs manuales."), { status: 503 });
+    const next = String(displayId ?? "").trim();
+    if (next && !DISPLAY_ID_PATTERN.test(next)) {
+      throw Object.assign(new Error("El ID debe tener de 1 a 32 caracteres: letras, números, punto, guion o guion bajo."), { status: 400 });
+    }
+    await this.syncRegistry(this.candidates());
+    const row = this.registry.find(item => item.device_id === id);
+    if (!row) throw Object.assign(new Error("El dispositivo no está vinculado."), { status: 404 });
+    if (next) {
+      const [duplicates] = await this.pool.query(
+        "SELECT device_id FROM admin_network_devices WHERE display_id = ? AND device_id <> ? LIMIT 1",
+        [next, id]
+      );
+      if (duplicates.length) {
+        throw Object.assign(new Error("Ese ID ya está asignado a otro dispositivo."), { status: 409 });
+      }
+    }
+    try {
+      await this.pool.query(
+        "UPDATE admin_network_devices SET display_id = ? WHERE device_id = ?",
+        [next || null, id]
+      );
+    } catch (error) {
+      if (error.code === "ER_DUP_ENTRY") {
+        throw Object.assign(new Error("Ese ID ya está asignado a otro dispositivo."), { status: 409 });
+      }
+      throw error;
+    }
+    row.display_id = next || null;
+    return await this.buildSnapshot(new Set());
   }
 
   async persistPositionChange(fromNumber, toNumber, expectedDeviceId) {
@@ -114,7 +169,7 @@ export class NetworkMonitor {
       const available = new Set(columns.map(column => column.Field));
       const insertRow = async (row, position) => {
         const values = { position, device_id: row.device_id, session_code: row.session_code, name: row.name, last_activity_at: row.last_activity_at ?? null };
-        for (const field of ["connected_at", "disconnected_at"]) if (available.has(field)) values[field] = row[field] ?? null;
+        for (const field of ["display_id", "connected_at", "disconnected_at"]) if (available.has(field)) values[field] = row[field] ?? null;
         const fields = Object.keys(values);
         await connection.query(`INSERT INTO admin_network_devices (${fields.join(",")}) VALUES (${fields.map(() => "?").join(",")})`, fields.map(field => values[field]));
       };
@@ -232,7 +287,8 @@ export class NetworkMonitor {
         device_id: device.slot.deviceId,
         session_code: device.code,
         name: device.name,
-        last_activity_at: null
+        last_activity_at: null,
+        display_id: null
       }));
     const displayRows = [...this.registry, ...virtualRows];
     const rowsByPosition = new Map(displayRows.map(row => [Number(row.position), row]));
@@ -302,7 +358,7 @@ export class NetworkMonitor {
       const row = rowsByPosition.get(index + 1);
       if (!row) return { number: index + 1, name: `Equipo ${index + 1}`, state: "Sin vincular", calling: false,
         stateSince: null,
-        call: null, deviceId: null, metrics: null, pending: null, historyVersion: "unknown",
+        call: null, deviceId: null, displayId: null, metrics: null, pending: null, historyVersion: "unknown",
         connectedAt: null, disconnectedAt: null, connectedDurationSeconds: null, disconnectedDurationSeconds: null,
         ...(detailNumbers.has(index + 1) ? { activity: [] } : {}), rubro: null, schedule: null, lastActivityAt: null };
       const device = devices.get(row.device_id);
@@ -383,7 +439,8 @@ export class NetworkMonitor {
         status: activeContact.status,
         list: activeContact.list || null
       } : null;
-      return { number: row.position, deviceId: row.device_id, name: row.name, state, calling, call,
+      return { number: row.position, deviceId: row.device_id, displayId: String(row.display_id || "").trim() || null,
+        name: row.name, state, calling, call,
         stateSince,
         simulated: isTest(row.device_id), rubro, schedule: turn?.schedule || null,
         connectedAt, disconnectedAt, connectedDurationSeconds, disconnectedDurationSeconds,

@@ -136,8 +136,11 @@ function renderOrb(el, number, state, name, item, live) {
   el.setAttribute("aria-label", `Equipo ${number}, ${name || ""}, ${status.label}. ${listText}. ${status.caption}: ${timeText}. ${status.connectionLabel}. Ver detalle.`);
   el.querySelector(".orb-num").textContent = String(number).padStart(2, "0");
   const deviceIdEl = el.querySelector(".orb-device-id");
-  deviceIdEl.textContent = item.deviceId ? `ID: ${shortDeviceId(item.deviceId)}` : "Sin ID";
-  deviceIdEl.title = item.deviceId ? `ID corto del dispositivo: ${shortDeviceId(item.deviceId)}` : "Sin ID vinculado";
+  const idLabel = item.displayId || (item.deviceId ? shortDeviceId(item.deviceId) : "");
+  deviceIdEl.textContent = item.deviceId ? `ID: ${idLabel}` : "Sin ID";
+  deviceIdEl.title = item.deviceId
+    ? (item.displayId ? `ID manual: ${item.displayId} · Android ID: ${shortDeviceId(item.deviceId)}` : `ID corto del dispositivo: ${idLabel}`)
+    : "Sin ID vinculado";
   deviceIdEl.hidden = !item.deviceId;
   el.querySelector(".orb-sub").textContent = status.label;
   el.querySelector(".orb-list").textContent = listText;
@@ -260,7 +263,7 @@ async function openEquipmentLists(number, card) {
   button.dataset.loading = "true";
   const accepted = await equipmentDialog({
     title: "Cambiar lista del equipo",
-    equipment: `Equipo ${String(number).padStart(2, "0")} · ID ${shortDeviceId(item.deviceId)}`,
+    equipment: `Equipo ${String(number).padStart(2, "0")} · ID ${item.displayId || shortDeviceId(item.deviceId)}`,
     description: "Primero detendremos este equipo. Si tiene una llamada en curso, se colgará y esperaremos la confirmación del teléfono. Después podrás seleccionar otra lista.",
     confirmLabel: "Detener y cambiar lista"
   });
@@ -330,16 +333,19 @@ function renderCard(card, item, state, live) {
   changeList.hidden = !item.deviceId;
   changeList.disabled = !live || !["Disponible", "En llamada", "Marcando"].includes(state);
   changeList.title = changeList.disabled ? "Disponible cuando el teléfono esté conectado" : "Detener este equipo y asignarle otra lista";
-  card.dataset.search = `${item.number} Equipo ${String(item.number).padStart(2, "0")} ${item.deviceId || ""} ${item.deviceId ? shortDeviceId(item.deviceId) : ""} ${item.name || ""} ${item.rubro || ""} ${item.call?.name || ""} ${item.call?.phone || ""}`.toLowerCase();
+  card.dataset.search = `${item.number} Equipo ${String(item.number).padStart(2, "0")} ${item.deviceId || ""} ${item.displayId || ""} ${item.deviceId ? shortDeviceId(item.deviceId) : ""} ${item.name || ""} ${item.rubro || ""} ${item.call?.name || ""} ${item.call?.phone || ""}`.toLowerCase();
   card.querySelector(".card-title").textContent = `Equipo ${String(item.number).padStart(2, "0")}`;
   const model = (item.name || "").replace(/\bCelular\b/gi, "Equipo").replace(/^Equipo\s*\d*\s*/i, "").trim();
   const modelEl = card.querySelector(".card-model");
   modelEl.textContent = model;
   modelEl.hidden = !model;
   const deviceIdEl = card.querySelector(".card-device-id");
-  deviceIdEl.textContent = item.deviceId ? `ID: ${shortDeviceId(item.deviceId)}` : "Sin ID vinculado";
+  const idLabel = item.displayId || (item.deviceId ? shortDeviceId(item.deviceId) : "");
+  deviceIdEl.textContent = item.deviceId ? `ID: ${idLabel}` : "Sin ID vinculado";
   deviceIdEl.hidden = !item.deviceId;
-  deviceIdEl.title = item.deviceId ? `ID corto del dispositivo: ${shortDeviceId(item.deviceId)}` : "";
+  deviceIdEl.title = item.deviceId
+    ? (item.displayId ? `ID manual: ${item.displayId} · Android ID: ${shortDeviceId(item.deviceId)}` : `ID corto del dispositivo: ${idLabel}`)
+    : "";
   const meta = card.querySelector(".card-meta");
   meta.innerHTML = [item.rubro, item.schedule].filter(Boolean).map(part => `<span>${esc(part)}</span>`).join("");
   meta.hidden = !meta.textContent;
@@ -425,7 +431,7 @@ let filterQuery = "";
 
 function matchesEquipmentFilters(item) {
   const state = displayState(item, equipmentLive);
-  const query = `${item.number} Equipo ${String(item.number).padStart(2, "0")} ${item.deviceId || ""} ${item.deviceId ? shortDeviceId(item.deviceId) : ""} ${item.name || ""} ${item.rubro || ""} ${item.call?.name || ""} ${item.call?.phone || ""}`.toLowerCase();
+  const query = `${item.number} Equipo ${String(item.number).padStart(2, "0")} ${item.deviceId || ""} ${item.displayId || ""} ${item.deviceId ? shortDeviceId(item.deviceId) : ""} ${item.name || ""} ${item.rubro || ""} ${item.call?.name || ""} ${item.call?.phone || ""}`.toLowerCase();
   return (filterState === "all" || state === filterState) && (!filterQuery || query.includes(filterQuery));
 }
 function applyFilters() {
@@ -580,7 +586,7 @@ async function changeEquipmentNumber(number, btn, msgEl) {
   }
   const answer = await equipmentDialog({
     title: "Cambiar número del equipo",
-    equipment: `Equipo ${String(number).padStart(2, "0")} · ID ${shortDeviceId(current.deviceId)}`,
+    equipment: `Equipo ${String(number).padStart(2, "0")} · ID ${current.displayId || shortDeviceId(current.deviceId)}`,
     description: "El equipo se ordenará según el número que elijas.",
     confirmLabel: "Guardar número",
     number

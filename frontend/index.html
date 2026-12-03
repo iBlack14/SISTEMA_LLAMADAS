@@ -38,7 +38,7 @@
     }
   </style>
 
-  <script type="module" src="/layouts/dashboard/sidebar.js?v=20261127-total-hours"></script>
+  <script type="module" src="/layouts/dashboard/sidebar.js?v=20261203-device-ids"></script>
   <script>document.documentElement.classList.add("auth-pending");</script>
 
 </head>
@@ -57,6 +57,7 @@
       <a class="viavox-nav-item" data-view="blocked" href="/bloqueos">PANEL DE BLOQUEOS</a>
       <a class="viavox-nav-item" data-view="messages" href="/mensajes">PANEL DE MENSAJES</a>
       <a id="adminLink" class="viavox-nav-item" data-view="network" href="/nucleo-red" hidden>NÚCLEO DE RED</a>
+      <a id="sidebarDevices" class="viavox-nav-item" data-view="devices" href="/dispositivos" hidden>DISPOSITIVOS</a>
       <a id="sidebarVoice" class="viavox-nav-item" data-view="voice" href="/voz" hidden>PANEL DE VOZ</a>
       <a id="sidebarUsers" class="viavox-nav-item" data-view="users" href="/usuarios" hidden>USUARIOS</a>
       <a id="sidebarSettings" class="viavox-nav-item" data-view="settings" href="/configuracion"
@@ -1407,7 +1408,7 @@ I'm movin' to the Sun
         const apiBase = window.location.origin;
         window.VOIP_VC_API_BASE = apiBase;
 
-        window.loadSocketLibrary().then(() => import("/app/bootstrap.js?v=20261119-users-ui3")).then(resolve, error => {
+        window.loadSocketLibrary().then(() => import("/app/bootstrap.js?v=20261203-device-ids")).then(resolve, error => {
           console.error("No se pudo cargar Socket.IO desde", `${apiBase}/socket.io/socket.io.js`);
           const statusText = document.getElementById("statusText");
           if (statusText) {

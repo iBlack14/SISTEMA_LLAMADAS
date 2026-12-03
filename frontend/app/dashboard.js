@@ -21,7 +21,7 @@ import { createShiftActions } from "../features/shifts/shift-actions.js";
 import { createBindDashboardEvents } from "./bind-dashboard-events.js?v=20261119-users-ui3";
 import { createExportWord } from "../features/contacts/export/export-word.js";
 import { createCallController } from "../features/calls/call-controller.js";
-import { createPairingController } from "../features/devices/pairing-controller.js";
+import { createPairingController } from "../features/devices/pairing-controller.js?v=20261203-device-ids";
 import { createAssignedLists } from "../features/devices/assigned-lists.js";
 import { createAssignedListPdf } from "../features/reports/export/assigned-list-pdf.js";
 import { createPdfHelpers } from "../features/reports/export/pdf-helpers.js";
