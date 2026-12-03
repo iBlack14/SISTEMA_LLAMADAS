@@ -1251,6 +1251,7 @@ function renderDetails() {
 
     reportState.$("reportContinue").onclick = () => {
       if (!reportState.selectedContactIds.size) return;
+      const sessionCode = reportActions.sessionCode?.() || "";
       const contactReportMap = new Map();
       for (const reportItem of reportState.reports) {
         for (const contact of reportItem.rows || []) {
@@ -1259,8 +1260,12 @@ function renderDetails() {
       }
       const groupsMap = new Map();
       for (const contactId of reportState.selectedContactIds) {
-        const reportId = contactReportMap.get(contactId);
+        let reportId = contactReportMap.get(contactId);
         if (!reportId) continue;
+        // En Vista Consolidada el id viene como "sessionCode-realId"; quita el prefijo
+        if (sessionCode && reportId.startsWith(`${sessionCode}-`)) {
+          reportId = reportId.slice(sessionCode.length + 1);
+        }
         if (!groupsMap.has(reportId)) groupsMap.set(reportId, []);
         groupsMap.get(reportId).push(contactId);
       }
