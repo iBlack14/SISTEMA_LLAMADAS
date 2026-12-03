@@ -412,7 +412,8 @@ export function registerCallEvents(runtime, services, socket) {
         console.warn(`[ESTADO_IGNORADO] Usuario: ${String(session.ownerUsername || "desconocido")} | Sesión: ${code} | ${String(worker.name || worker.deviceName || worker.id).replace(/[|\r\n]/g, " ")} | Llegó «${String(callState).replace(/[|\r\n]/g, " ")}» de otra llamada | Llamada actual: ${String(currentContact?.name || "sin contacto").replace(/[|\r\n]/g, " ")}`);
       }
     }
-    if (terminal && (updatedContact || alreadyFinalized) && campaign.status === "running") {
+    const reconnectStatus = String(payload.source || "") === "reconnect";
+    if (terminal && updatedContact && campaign.status === "running" && !reconnectStatus) {
       // Use setImmediate (next I/O tick) for the same-worker dispatch to avoid holding
       // the historyGate serialize queue while MySQL is committing for other workers.
       // The 0ms timeout still defers to after this promise resolves, but signals Node
