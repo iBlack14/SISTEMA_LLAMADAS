@@ -197,6 +197,18 @@ async function postCampaignAction(path, body = {}) {
       dashboardState.campaignState = Array.isArray(data.campaign.contacts)
         ? data.campaign
         : { ...(dashboardState.campaignState || {}), ...data.campaign };
+      if (Array.isArray(data.campaign.pausedWorkerIds)
+          && Array.isArray(dashboardState.latestSessionState?.phoneWorkers)) {
+        const pausedWorkerIds = new Set(data.campaign.pausedWorkerIds.map(String));
+        dashboardState.latestSessionState = {
+          ...dashboardState.latestSessionState,
+          phoneWorkers: dashboardState.latestSessionState.phoneWorkers.map(worker => ({
+            ...worker,
+            paused: pausedWorkerIds.has(String(worker.id))
+          }))
+        };
+        dashboardActions.renderPairingSlotsOnly?.();
+      }
     }
     renderCampaignPanel();
     return data;

@@ -235,6 +235,40 @@ export function registerCallEvents(runtime, services, socket) {
     }
     const receiptSession = sessions.get(code);
     const receiptWorker = receiptSession && getPhoneWorkerBySocketId(receiptSession, socket.id);
+    if (receiptSession && receiptWorker && runtime.io) {
+      const liveState = String(payload.callState || "");
+      const liveStates = new Set(["idle", "available", "dialing", "ringing", "in_call", "ended", "failed"]);
+      const liveCallId = String(payload.callId || "");
+      const liveContactId = String(payload.contactId || "");
+      const liveAttemptId = getActiveAttemptId(receiptSession, receiptWorker.id);
+      const liveContact = getContactByWorker(receiptSession, receiptWorker.id);
+      const externalIncoming = Boolean(payload.externalIncoming);
+      const staleAttempt = !externalIncoming && liveCallId && liveAttemptId && liveCallId !== liveAttemptId;
+      const wrongContact = !externalIncoming && liveContactId && liveContact
+        && liveContactId !== String(liveContact.id);
+      const uncorrelatedTerminal = !externalIncoming && liveAttemptId
+        && ["ended", "failed"].includes(liveState)
+        && (!liveCallId || liveCallId !== liveAttemptId);
+      const transientIdle = !externalIncoming && liveState === "idle" && !payload.terminalConfirmed
+        && ["dialing", "ringing"].includes(String(liveContact?.status || ""));
+      const liveSignature = JSON.stringify([liveState, liveCallId, liveContactId]);
+      if (liveStates.has(liveState) && !staleAttempt && !wrongContact
+          && !uncorrelatedTerminal && !transientIdle
+          && socket.data.livePhoneStatusSignature !== liveSignature) {
+        socket.data.livePhoneStatusSignature = liveSignature;
+        runtime.io.to(code).emit("phone:live_status", {
+          workerId: receiptWorker.id,
+          callState: liveState,
+          callId: liveCallId,
+          attemptId: liveAttemptId || "",
+          contactId: liveContactId,
+          phoneNumber: String(payload.phoneNumber || "").slice(0, 32),
+          contactName: String(payload.contactName || payload.companyName || "").slice(0, 120),
+          statusSessionId: typeof payload.statusSessionId === "string" ? payload.statusSessionId.slice(0, 128) : "",
+          statusSequence: Number(payload.statusSequence) || 0
+        });
+      }
+    }
     const workerQueueKey = receiptWorker ? `${code}:${receiptWorker.id}` : code;
     historyGate.serialize(code, async () => {
     const statusStartedAt = Date.now();

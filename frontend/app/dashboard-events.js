@@ -81,6 +81,43 @@ socket.on("contact-book:changed", async (payload) => {
 
 socket.on("call:error", ({message}) => setStatus(message || "No se permite llamar a este número.", true));
 
+// Estado visual de llamada: llega antes de la cola de persistencia para que
+// las tarjetas no esperen a que termine el guardado del historial.
+socket.on("phone:live_status", payload => {
+  const workerId = String(payload?.workerId || "");
+  const callState = String(payload?.callState || "");
+  const worker = (dashboardState.latestSessionState?.phoneWorkers || [])
+    .find(item => String(item.id) === workerId);
+  if (!worker || !["idle", "available", "dialing", "ringing", "in_call", "ended", "failed"].includes(callState)) return;
+
+  const assignment = dashboardState.campaignState?.assignments?.[workerId];
+  if (payload.attemptId && assignment?.attemptId && String(payload.attemptId) !== String(assignment.attemptId)) return;
+  const sequence = Number(payload.statusSequence) || 0;
+  const priorSequence = Number(worker.liveStatusSequence) || 0;
+  if (payload.statusSessionId && worker.liveStatusSessionId === payload.statusSessionId
+      && sequence && sequence < priorSequence) return;
+
+  dashboardState.latestSessionState = {
+    ...dashboardState.latestSessionState,
+    phoneWorkers: dashboardState.latestSessionState.phoneWorkers.map(item => {
+      if (String(item.id) !== workerId) return item;
+      return {
+        ...item,
+        callState,
+        activeContactId: ["dialing", "ringing", "in_call"].includes(callState)
+          ? (String(payload.contactId || item.activeContactId || ""))
+          : null,
+        companyName: payload.contactName || item.companyName,
+        phoneNumber: payload.phoneNumber || item.phoneNumber,
+        liveStatusSessionId: payload.statusSessionId || item.liveStatusSessionId,
+        liveStatusSequence: sequence || item.liveStatusSequence
+      };
+    })
+  };
+  dashboardActions.renderPairingSlotsOnly?.();
+  dashboardActions.renderCampaignPanel();
+});
+
 socket.on("state:changed", st => {
   for (const worker of st.phoneWorkers || []) {
     const wid = String(worker.id || "");

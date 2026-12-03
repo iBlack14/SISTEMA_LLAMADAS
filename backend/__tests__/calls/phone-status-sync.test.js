@@ -8,12 +8,13 @@ function setup(save = async () => {}) {
   const worker = { id: "device-1", socketId: "socket-1", connected: true, callState: "idle" };
   const session = { phoneWorkers: [worker] };
   const sessions = new Map([["TEST", session]]);
-  const handlers = new Map(), receipts = [], states = [];
+   const handlers = new Map(), receipts = [], states = [], liveStatuses = [];
   let writes = 0;
   const persistence = { markSessionDirty() {}, hasFinishedAttempt: () => false,
     save: async (...args) => { writes++; await save(...args); } };
   const historyGate = new CallHistoryGate(persistence, () => sessions);
-  const runtime = { sessions, historyGate, persistence, network: { observe() {}, notifyChanged() {} } };
+   const runtime = { sessions, historyGate, persistence, network: { observe() {}, notifyChanged() {} },
+     io: { to: () => ({ emit: (event, data) => { if (event === "phone:live_status") liveStatuses.push(data); } }) } };
   const socket = { id: "socket-1", data: { role: "phone", code: "TEST" },
     on: (name, handler) => handlers.set(name, handler), emit: (event, data) => receipts.push({ event, data }) };
   const services = { getPhoneWorkerBySocketId: (session, socketId) => session.phoneWorkers.find(w => w.socketId === socketId), syncSessionPhoneState() {},
@@ -24,7 +25,7 @@ function setup(save = async () => {}) {
     handlers.get("phone:status")({ statusSessionId: "process-1", ...payload });
     await historyGate.drain("TEST");
   };
-  return { worker, session, socket, receipts, states, send, handlers, historyGate, runtime, services, writes: () => writes };
+   return { worker, session, socket, receipts, states, liveStatuses, send, handlers, historyGate, runtime, services, writes: () => writes };
 }
 
 test("two phones in the same account can both report idle without a call ID", async () => {
@@ -97,6 +98,7 @@ test("a late packet for another attempt cannot overwrite the current worker", as
   s.worker.callState = "in_call";
   await s.send({ callState: "ended", callId: "old-attempt", contactId: "contact", statusSequence: 1 });
   assert.equal(s.worker.callState, "in_call");
+  assert.equal(s.liveStatuses.length, 0, "stale call status must not reach the dashboard");
   assert.equal(s.writes(), 0);
   assert.equal(s.receipts.at(-1).data.reason, "stale_call");
 });
@@ -129,6 +131,21 @@ test("observed state is published before MySQL, successful receipt waits for com
   finish();
   await s.historyGate.drain("TEST");
   assert.equal(s.receipts.at(-1).data.persisted, true);
+});
+
+test("phone live state reaches dashboard before a queued MySQL commit", async () => {
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const s = setup(() => pending);
+  s.handlers.get("phone:status")({
+    callState: "in_call", callId: "attempt-1", contactId: "contact-1",
+    statusSessionId: "process-1", statusSequence: 1
+  });
+  assert.equal(s.liveStatuses.length, 1);
+  assert.equal(s.liveStatuses[0].callState, "in_call");
+  assert.equal(s.liveStatuses[0].workerId, "device-1");
+  finish();
+  await s.historyGate.drain("TEST");
 });
 
 test("durable duplicate heartbeat is ACKed before a busy session queue without another save", async () => {
