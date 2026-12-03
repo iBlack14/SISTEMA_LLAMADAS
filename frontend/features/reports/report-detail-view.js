@@ -39,7 +39,7 @@ function renderDetails() {
       reportState.selectionReportId = report.id;
       reportState.selectedContactIds.clear();
     }
-    const canSelect = contact => !contact.doNotCall && !contact.manualBlocked && !isInoperableAttempt(contact);
+    const canSelect = contact => !contact.manualBlocked && !isInoperableAttempt(contact);
     const eligibleIds = new Set(report.rows.filter(canSelect).map(contact => String(contact.id)));
     for (const id of reportState.selectedContactIds) if (!eligibleIds.has(id)) reportState.selectedContactIds.delete(id);
 
