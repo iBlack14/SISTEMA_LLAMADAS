@@ -26,7 +26,7 @@
 #blockedNumbersView button:focus-visible, #blockedNumbersView input:focus-visible, #blockedNumbersView [tabindex]:focus-visible { outline: 3px solid #ffb4e6; outline-offset: 3px; }
 #blockedNumbersView .blocked-list-toolbar { display: flex; justify-content: space-between; align-items: end; gap: 20px; padding: 20px 0 16px; border-top: 1px solid #ffffff25; }
 #blockedNumbersView .blocked-list-toolbar > div { flex: 1; max-width: 420px; min-width: 0; }
-#blockedNumbersCount { color: #dec6eb !important; font-size: 12px; white-space: nowrap; padding-bottom: 12px; }
+#blockedNumbersCount { color: #dec6eb !important; font-size: 14px; white-space: nowrap; padding-bottom: 12px; }
 #blockedNumbersView .blocked-table-scroll { overflow: auto; max-height: 380px; min-height: 150px; border: 1px solid #ffffff25; border-radius: 10px; }
 #blockedNumbersView table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
 #blockedNumbersView .blocked-name-column { width: 44%; }
@@ -67,9 +67,10 @@ body:has(#blockedNumbersView:not([hidden])) #statusText { color: #796c81 !import
 #blockedNumbersCount {
   background: linear-gradient(135deg, #9c08d2 0%, #d81b9c 100%);
   color: #ffffff !important;
-  padding: 5px 12px;
+  padding: 7px 16px;
   border-radius: 99px;
   font-weight: 700;
+  font-size: 15px;
 }
 #blockedNumbersView #blockedNumbersBack { color: #79258e !important; background: #fbf6fd !important; border-color: #d6b6e3 !important; transition: background-color .15s ease, border-color .15s ease; }
 #blockedNumbersView #blockedNumbersBack:hover { background: #eed5f7 !important; border-color: #9c08d2 !important; }
