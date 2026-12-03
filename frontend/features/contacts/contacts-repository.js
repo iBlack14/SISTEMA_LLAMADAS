@@ -83,9 +83,12 @@ function mutate(operation) {
   const result = queue.then(async () => {
     if (request !== transport) return false;
     let attempt = 0;
-    while (attempt < 2) {
+    const maxAttempts = 5;
+    while (attempt < maxAttempts) {
       attempt++;
       try {
+        // Siempre refrescar antes de enviar para usar la revisión más reciente del servidor
+        await refreshDatabase();
         const data = await request("PATCH",{...operation, revision});
         if (request !== transport) return false;
         revision = data.revision;
@@ -93,11 +96,13 @@ function mutate(operation) {
         return true;
       } catch (error) {
         if (request !== transport) return false;
-        if (error.status !== 409 || attempt >= 2) {
+        if (error.status !== 409 || attempt >= maxAttempts) {
           window.dispatchEvent(new CustomEvent("contact-book:error",{detail:error.message}));
           return false;
         }
+        // Conflicto de revisión: refrescar y reintentar con pequeña pausa
         await refreshDatabase();
+        await new Promise(resolve => setTimeout(resolve, 150 * attempt));
       }
     }
     return false;
