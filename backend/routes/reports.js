@@ -253,16 +253,30 @@ runtime.app.get("/api/reports/calendar", runtime.auth.requireAdmin, async (req, 
 runtime.app.post(
   "/api/session/:code/reports/:id/continue",
   async (req, res) => {
-    const code = String(req.params.code || "")
+    let code = String(req.params.code || "")
       .toUpperCase().trim();
 
-    const session = runtime.sessions.get(code);
+    let session = runtime.sessions.get(code);
 
     if (!session) {
       return res.status(404).json({
         ok: false,
         error: "Sesion no encontrada"
       });
+    }
+
+    // Consolidated admin reports use IDs prefixed with their owning session
+    // code. Resolve that workspace before looking up the original report ID.
+    const idPrefix = /^([A-Z0-9]+)-(.+)$/.exec(String(req.params.id || ""));
+    if (idPrefix && idPrefix[1] !== code &&
+        String(req.user?.role || "").toUpperCase() === "ADMINISTRADOR") {
+      const targetCode = idPrefix[1];
+      const targetSession = runtime.sessions.get(targetCode);
+      if (!targetSession || !await runtime.auth.canAccess(req.user, targetCode)) {
+        return res.status(403).json({ ok: false, error: "No tienes acceso a la sesión del reporte." });
+      }
+      code = targetCode;
+      session = targetSession;
     }
 
     try {
@@ -272,9 +286,10 @@ runtime.app.post(
     }
     catch { return res.status(503).json({ ok: false, error: "No se pudo cargar el historial de reportes." }); }
 
-    const report = services.reportData(session).find(
-      r => r.id === req.params.id
-    );
+    const reportId = idPrefix && idPrefix[1] === code && idPrefix[1] !== String(req.params.code || "").toUpperCase()
+      ? idPrefix[2]
+      : req.params.id;
+    const report = services.reportData(session).find(r => r.id === reportId);
 
     if (!report) {
       return res.status(404).json({
