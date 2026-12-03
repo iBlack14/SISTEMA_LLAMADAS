@@ -39,7 +39,7 @@ export function mergeAttempt(previous, incoming) {
   return merged;
 }
 
-export function collectCallAttempts(session) {
+export function collectCallAttempts(session, includePhone) {
   const campaign = session.campaign || {};
   const shift = session.shiftManagement?.current;
   const rows = new Map();
@@ -66,6 +66,10 @@ export function collectCallAttempts(session) {
   for (const archive of session.reportArchive || []) {
     const history = archive.history || [];
     const sig = `${archive.id || ""}:${history.length}:${history.at(-1)?.endedAt || ""}`;
+    if (includePhone) {
+      for (const row of history) if (includePhone(row.phone)) add(row, archive.id);
+      continue;
+    }
     let cached = archiveAttemptsCache.get(archive);
     if (!cached || cached.sig !== sig) {
       const normalizedRows = [];
@@ -97,6 +101,7 @@ export function collectCallAttempts(session) {
   }
   // Contact attemptHistory also contains live attempts, not just completed calls.
   for (const contact of campaign.contacts || []) {
+    if (includePhone && !includePhone(contact.phone)) continue;
     for (const attempt of contact.attemptHistory || []) add({
       attemptId: attempt.id, contactId: contact.id, name: contact.name, phone: contact.phone,
       list: contact.list || campaign.listName || "", workerId: attempt.workerId,
@@ -106,7 +111,7 @@ export function collectCallAttempts(session) {
       disposition: attempt.disposition || ""
     }, campaign.reportRunId || "");
   }
-  for (const row of collectReportAttempts(session)) add(row, campaign.reportRunId || "");
+  for (const row of collectReportAttempts(session, includePhone)) add(row, campaign.reportRunId || "");
   return [...rows.values()];
 }
 

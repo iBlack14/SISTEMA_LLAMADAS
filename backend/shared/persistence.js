@@ -657,6 +657,59 @@ this.env = env;
     }
   }
 
+  async getContactBookPage(code, session, { list, q, limit, cursor }) {
+    await this.saveChain;
+    if (!this.contactBookStorageEnabled || !this.databaseConfigured) {
+      const book = session.contactBook;
+      const activeList = list ?? book?.activeList ?? "Principal";
+      let total = 0;
+      const rows = [];
+      for (const [position, contact] of (book?.contacts || []).entries()) {
+        if ((contact.list || "Principal") !== activeList) continue;
+        if (q && ![contact.name, contact.company, contact.phone].some(value =>
+          String(value ?? "").toLowerCase().includes(q))) continue;
+        total++;
+        const id = String(contact.id);
+        if (cursor && (position < cursor.position || (position === cursor.position && id <= cursor.id))) continue;
+        if (rows.length <= limit) rows.push({ position, id, contact });
+      }
+      return { revision: session.contactBookRevision || 0, total, rows };
+    }
+
+    const db = await this.pool.getConnection();
+    try {
+      await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+      await db.beginTransaction();
+      const [[meta]] = await db.execute(`SELECT revision,
+        JSON_UNQUOTE(JSON_EXTRACT(book_data,'$.activeList')) AS activeList
+        FROM vc_contact_book_meta WHERE session_code=?`, [code]);
+      let where = "session_code=? AND BINARY list_name=BINARY ?";
+      const params = [code, list ?? meta?.activeList ?? "Principal"];
+      if (q) {
+        const pattern = `%${q.replace(/[!%_]/g, "!$&")}%`;
+        where += ` AND (BINARY LOWER(JSON_UNQUOTE(JSON_EXTRACT(contact_data,'$.name'))) LIKE BINARY ? ESCAPE '!'
+          OR BINARY LOWER(JSON_UNQUOTE(JSON_EXTRACT(contact_data,'$.company'))) LIKE BINARY ? ESCAPE '!'
+          OR phone LIKE ? ESCAPE '!')`;
+        params.push(pattern, pattern, pattern);
+      }
+      const [[count]] = await db.execute(`SELECT COUNT(*) AS total FROM vc_contact_book_contacts WHERE ${where}`, params);
+      if (cursor) {
+        where += " AND (position > ? OR (position = ? AND contact_id > ?))";
+        params.push(cursor.position, cursor.position, cursor.id);
+      }
+      const [rows] = await db.execute(`SELECT position,contact_id,contact_data FROM vc_contact_book_contacts
+        WHERE ${where} ORDER BY position,contact_id LIMIT ?`, [...params, String(limit + 1)]);
+      await db.commit();
+      return { revision: Number(meta?.revision || 0), total: Number(count.total),
+        rows: rows.map(row => ({ position: Number(row.position), id: row.contact_id, contact: parseJson(row.contact_data) })) };
+    } catch (error) {
+      await db.rollback();
+      throw error;
+    } finally {
+      db.release();
+    }
+  }
+
   async loadContactBook(code) {
     if (this.contactBookCache.has(code)) return this.contactBookCache.get(code);
     if (!this.databaseConfigured || !this.contactBookStorageEnabled) return null;
@@ -1704,7 +1757,7 @@ this.env = env;
     return rows.map(row => parseJson(row.contact_data));
   }
 
-  async getContactProgress(code) {
+  async getContactProgress(code, phones) {
     await this.saveChain;
     if (this.storageFailed) throw new Error("Hay escrituras pendientes; no se puede confirmar el progreso.");
     if (this.databaseConfigured && (!this.usingDb || this.pendingDatabase)) {
@@ -1713,17 +1766,26 @@ this.env = env;
     const progress = new Map();
     const add = row => {
       const phone = phoneKey(row.phone);
-      if (!phone) return;
+      if (!phone || (phones && !phones.has(phone))) return;
       const state = progress.get(phone) || { count: 0, duration: 0, result: "" };
       state.count += 1;
       state.duration += Number(row.durationSeconds || 0);
       state.result = row.technicalResult || state.result;
       progress.set(phone, state);
     };
+    if (phones && !phones.size) return progress;
     if (this.databaseConfigured) {
+      const values = [code];
+      let filter = "";
+      if (phones) {
+        // Historical attempts may contain punctuation or Peru's country prefix.
+        const digits = [...phones].flatMap(key => key.length === 9 ? [key, "51" + key] : [key]);
+        filter = ` AND REGEXP_REPLACE(phone,'[^0-9]','') IN (${digits.map(() => "?").join(",")})`;
+        values.push(...digits);
+      }
       const [rows] = await this.pool.query(
         `SELECT phone,connected_seconds AS durationSeconds,technical_result AS technicalResult
-         FROM vc_call_attempts WHERE session_code=? ORDER BY started_at,attempt_id`, [code]);
+         FROM vc_call_attempts WHERE session_code=?${filter} ORDER BY started_at,attempt_id`, values);
       for (const row of rows) add(row);
     } else {
       for (const entry of this.records.values()) if (entry.code === code) add(entry.row);

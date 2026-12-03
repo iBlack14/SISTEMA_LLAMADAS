@@ -83,19 +83,24 @@ export function createRestrictions(runtime, services) {
   let cachedAllAnnualAt = 0;
   let cachedAllAnnualBlocks = new Map();
 
-  function allAnnualBlocks() {
+  function allAnnualBlocks(phones) {
     const now = Date.now();
     const sessionRevision = [...runtime.sessions].map(([code, session]) =>
       `${code}:${session.campaign?.updatedAt || 0}:${session.reportArchive?.length || 0}`
     ).join("|");
     const cacheKey = `${runtime.persistence.attemptsRevision || 0}-${sessionRevision}-${durableExclusions.size}`;
     if (cacheKey === cachedAllAnnualKey && now - cachedAllAnnualAt < 60000) {
-      return new Map(cachedAllAnnualBlocks);
+      if (!phones) return new Map(cachedAllAnnualBlocks);
+      return new Map([...phones].filter(phone => cachedAllAnnualBlocks.has(phone))
+        .map(phone => [phone, cachedAllAnnualBlocks.get(phone)]));
     }
 
-    const blocks = new Map(persistedAnnualBlocks(now));
+    const includePhone = phones && (phone => phones.has(phoneKey(phone)));
+    const blocks = phones
+      ? annualPhoneBlocks(persistedRows().filter(row => includePhone(row.phone)), new Date(now))
+      : new Map(persistedAnnualBlocks(now));
     const liveAttempts = [];
-    for (const session of runtime.sessions.values()) liveAttempts.push(...collectCallAttempts(session));
+    for (const session of runtime.sessions.values()) liveAttempts.push(...collectCallAttempts(session, includePhone));
     if (liveAttempts.length) {
       for (const [phone, block] of annualPhoneBlocks(liveAttempts, new Date(now))) {
         const existing = blocks.get(phone);
@@ -105,12 +110,15 @@ export function createRestrictions(runtime, services) {
         }
       }
     }
-    for (const [phone, exclusion] of durableExclusions) {
+    for (const phone of phones || durableExclusions.keys()) {
+      const exclusion = durableExclusions.get(phone);
+      if (!exclusion) continue;
       if (exclusion.called || exclusion.invalid_number) blocks.set(phone, {
         permanent: true, lastCalledAt: null, nextAllowedAt: null,
         reason: exclusion.invalid_number ? "NO VOLVER A LLAMAR: número inexistente o incorrecto" : "NO VOLVER A LLAMAR: número ya llamado"
       });
     }
+    if (phones) return blocks;
     cachedAllAnnualKey = cacheKey;
     cachedAllAnnualAt = now;
     cachedAllAnnualBlocks = blocks;

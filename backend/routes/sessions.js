@@ -91,8 +91,9 @@ runtime.app.get("/api/session/:code/contact-book", async (req, res) => {
     const totalMs = Date.now() - startedAt;
     const source = runtime.persistence.contactBookStorageEnabled ? "normalized-mysql" : "sessions.data";
     const attempts = [...progress.values()].reduce((total, row) => total + row.count, 0);
-    console.info(`[CONTACT_BOOK] GET session=${code.slice(-2)} source=${source} revision=${session.contactBookRevision || 0} lists=${session.contactBook?.lists?.length || 0} contacts=${session.contactBook?.contacts?.length || 0} attempts=${attempts} totalMs=${totalMs}`);
-    res.json({ok:true,revision:session.contactBookRevision || 0, book});
+    const json = JSON.stringify({ok:true,revision:session.contactBookRevision || 0, book});
+    console.info(`[CONTACT_BOOK] GET session=${code.slice(-2)} source=${source} revision=${session.contactBookRevision || 0} lists=${session.contactBook?.lists?.length || 0} contacts=${session.contactBook?.contacts?.length || 0} attempts=${attempts} totalMs=${totalMs} jsonBytes=${Buffer.byteLength(json, "utf8")} userId=${req.user.id}`);
+    res.type("application/json").send(json);
   } catch { res.status(503).json({ok:false,error:"No se pudo cargar la base desde MySQL."}); }
 });
 

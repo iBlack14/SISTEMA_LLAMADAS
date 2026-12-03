@@ -2,12 +2,13 @@ const limaDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit"
 });
 
-export function collectReportAttempts(session) {
+export function collectReportAttempts(session, includePhone) {
   const management = session.shiftManagement || {};
   const shifts = [...(management.history || []), management.current].filter(Boolean);
   const rows = new Map();
   function add(items, shift, fallbackDate = "") {
     for (const item of items || []) {
+      if (includePhone && !includePhone(item.phone)) continue;
       const time = Date.parse(item.startedAt || "");
       const matchedShift = shift || shifts.find(s => Number.isFinite(time) &&
         time >= Date.parse(s.startedAt) && (!s.endedAt || time <= Date.parse(s.endedAt)));
