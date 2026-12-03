@@ -1,7 +1,7 @@
 import { createDashboardState } from "./dashboard-state.js";
 import { bindDashboardEvents } from "./dashboard-events.js";
 import { createListAssignments } from "../features/devices/list-assignments.js";
-import { createDashboardLifecycle } from "./dashboard-lifecycle.js";
+import { createDashboardLifecycle } from "./dashboard-lifecycle.js?v=20261202-start-click-load";
 import { createDashboardFormat } from "../shared/formatting/dashboard-format.js";
 import { createMessageContacts } from "../features/messaging/message-contacts.js?v=20261125-direct-number1";
 import { createContactActions } from "../features/contacts/contact-actions.js";
@@ -12,7 +12,7 @@ import { createDialogs } from "../shared/ui/dialogs.js";
 import { createImportActions } from "../features/contacts/import/import-actions.js";
 import { createContactsView } from "../features/contacts/contacts-view.js";
 import { createAudioControls } from "../features/calls/audio/audio-controls.js";
-import { createWorkspaceController } from "../features/workspace/workspace-controller.js";
+import { createWorkspaceController } from "../features/workspace/workspace-controller.js?v=20261202-start-click-load";
 import { createCampaignController } from "../features/campaigns/campaign-controller.js";
 import { createDeviceControls } from "../features/devices/device-controls.js";
 import { createBlockedController } from "../features/blocked-numbers/blocked-controller.js";

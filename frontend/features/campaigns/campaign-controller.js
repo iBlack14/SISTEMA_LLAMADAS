@@ -246,6 +246,18 @@ async function startCampaignRunLegacy() {
 }
 
 async function startCampaignRun() {
+  const startButton = refs.campaignStartBtn;
+  const originalText = startButton?.textContent || "Iniciar todos";
+  if (startButton?.disabled) return;
+  if (startButton) {
+    startButton.disabled = true;
+    startButton.textContent = "Cargando base…";
+  }
+  try {
+  if (!Contacts.isDatabaseReady?.()) {
+    if (!dashboardActions.connectContactBook) throw new Error("No se pudo conectar con la base de contactos de esta sala.");
+    await dashboardActions.connectContactBook();
+  }
   const eligibleForGeneral = (contact) => !["completed", "failed", "awaiting_callback"].includes(String(contact.campaignStatus || ""))
     && contact.technicalResult !== "no_contactado";
   const listAssignments = dashboardActions.getPairingListAssignments();
@@ -301,6 +313,14 @@ async function startCampaignRun() {
     }
     const totalContacts = Array.isArray(data.campaign?.contacts) ? data.campaign.contacts.length : selectedContacts.length;
     setStatus(`Llamada general iniciada: ${totalContacts} contactos y ${dispatched} llamadas enviadas.`, true);
+  }
+  } catch (error) {
+    setStatus(`No se pudo cargar la base de contactos: ${error.message || "error de conexión"}. No se inició la campaña.`, true);
+  } finally {
+    if (startButton) {
+      startButton.disabled = false;
+      startButton.textContent = originalText;
+    }
   }
 }
 

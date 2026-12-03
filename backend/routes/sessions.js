@@ -78,6 +78,13 @@ runtime.app.get("/api/session/:code/contact-book", async (req, res) => {
   const session = runtime.sessions.get(code);
   if (!session) return res.status(404).json({ok:false,error:"Sesión no encontrada"});
   try {
+    if (!session.contactBook && session.hasContactBook) {
+      session.contactBook = await runtime.persistence.loadContactBook(code);
+      if (session.contactBook) {
+        services.emitState(code);
+        runtime.network.notifyChanged();
+      }
+    }
     const progress = await runtime.persistence.getContactProgress(code);
     const book = session.contactBook ? withProgress(session.contactBook, progress, services.annualBlocks()) : null;
     const totalMs = Date.now() - startedAt;
@@ -103,6 +110,7 @@ runtime.app.put("/api/session/:code/contact-book", async (req, res) => {
         throw Object.assign(new Error("La base cambió. Recarga antes de editar."),{conflict:true});
       }
       session.contactBook = book;
+      session.hasContactBook = true;
       session.contactBookRevision = Number(session.contactBookRevision || 0) + 1;
       session.updatedAt = Date.now();
       runtime.persistence.markContactBookDirty(code);
@@ -126,6 +134,9 @@ runtime.app.post("/api/session/:code/contact-book/import", async (req, res) => {
     return res.status(400).json({ok:false,error:"Selecciona una o más bases válidas."});
   }
   try {
+    if (!session.contactBook && session.hasContactBook) {
+      session.contactBook = await runtime.persistence.loadContactBook(code);
+    }
     const result = await runtime.historyGate.serialize(code, async () => {
       if (Number(req.body?.revision) !== Number(session.contactBookRevision || 0)) {
         throw Object.assign(new Error("La base cambió. Recarga antes de importar."),{status:409,conflict:true});
@@ -146,6 +157,7 @@ runtime.app.post("/api/session/:code/contact-book/import", async (req, res) => {
       }
       const book = normalizeBook(merged.book);
       session.contactBook = book;
+      session.hasContactBook = true;
       session.contactBookRevision = Number(session.contactBookRevision || 0) + 1;
       session.updatedAt = Date.now();
       runtime.persistence.markContactBookDirty(code);
@@ -233,6 +245,7 @@ runtime.app.post("/api/session/:code/turn/finalize", async (req, res) => {
   const session = runtime.sessions.get(code);
   if (!session) return res.status(404).json({ ok: false, error: "Sesion no encontrada" });
   const campaign = ensureCampaign(session);
+  await runtime.persistence.loadReportArchive(code, session);
   services.archiveCurrentCampaign(session);
   const finalizedTurn = finalizeCurrentTurn(session, campaign);
   if (!finalizedTurn) return res.status(409).json({ ok: false, error: "No hay un turno activo para finalizar" });
@@ -256,6 +269,7 @@ runtime.app.post("/api/session/:code/session/finalize", async (req, res) => {
   const session = runtime.sessions.get(code);
   if (!session) return res.status(404).json({ ok: false, error: "Sesion no encontrada" });
   const campaign = ensureCampaign(session);
+  await runtime.persistence.loadReportArchive(code, session);
   services.archiveCurrentCampaign(session);
   const finalizedSession = finalizeCurrentSession(session);
   resetCampaignOperation(session);

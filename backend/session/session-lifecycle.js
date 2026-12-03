@@ -105,7 +105,7 @@ function disconnectAllSessionPhones(session, reason = "turn_finished") {
 
 function hasPersistentCampaignData(session) {
   const campaign = ensureCampaign(session);
-  return Boolean(session.ownerUserId || session.contactBook || session.hasCallHistory || session.blockedNumbers?.length)
+  return Boolean(session.ownerUserId || session.contactBook || session.hasContactBook || session.hasCallHistory || session.blockedNumbers?.length)
     || campaign.contacts.length > 0 || campaign.history.length > 0 || campaign.callbacks.length > 0;
 }
 

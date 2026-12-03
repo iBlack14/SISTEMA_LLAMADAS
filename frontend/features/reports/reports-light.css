@@ -43,3 +43,53 @@ body .panel #annualReport :is(.report-consolidated-actions button:last-child, #r
 body .panel #annualReport .report-result.is-answered .report-result-badge { color: #167846 !important; background: #e5f4ea; }
 body .panel #annualReport .report-result.is-pending .report-result-badge, body .panel #annualReport .report-result.is-voicemail .report-result-badge { color: #986100 !important; background: #fff5df; }
 body .panel #annualReport .report-result.is-inoperable .report-result-badge { color: #ad3045 !important; background: #fcecef; }
+
+/* Supera las reglas del tema oscuro para estados y controles nativos. */
+body .panel #annualReport { background: #f8f5fa !important; }
+body .panel #annualReport .report-rubros .report-rubro-owner { color: #695571 !important; }
+body .panel #annualReport .report-detailed-metric.total strong { color: #79258e !important; }
+body .panel #annualReport .report-detailed-metric.answered strong,
+body .panel #annualReport .report-detailed-metric.pending strong { color: #176b46 !important; }
+body .panel #annualReport .report-detailed-metric.voicemail,
+body .panel #annualReport .report-detailed-metric.voicemail *,
+body .panel #annualReport .report-detailed-metric.no-answer strong { color: #805000 !important; }
+body .panel #annualReport .report-detailed-metric.inoperable strong { color: #a42842 !important; }
+body .panel #annualReport :is(#reportBackBtn, #backCalendar) {
+  background: #fff !important;
+  color: #594660 !important;
+  border-color: #cbb3d3 !important;
+}
+body .panel #annualReport .report-filter-field select { color-scheme: light; }
+body .panel #annualReport .report-filter-field select option {
+  background: #fff !important;
+  color: #35233f !important;
+}
+body .panel #annualReport .report-filter-field select option:checked,
+body .panel #annualReport .report-filter-field select option:hover {
+  background: #e9d9ef !important;
+  color: #35233f !important;
+}
+body .panel #annualReport .report-search-input input {
+  background: transparent !important;
+  color: #35233f !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+body .panel #annualReport .report-search-input input::placeholder {
+  color: #695571 !important;
+  opacity: 1;
+}
+body .panel #annualReport .report-search-input:focus-within {
+  border-color: #79258e !important;
+  box-shadow: 0 0 0 3px #79258e26 !important;
+}
+body .panel #annualReport :is(.report-table-wrap, .report-detailed-table-wrap) tbody tr:nth-child(even) td {
+  background: #f8f5fa !important;
+  color: #35233f !important;
+}
+body .panel #annualReport :is(.report-table-wrap, .report-detailed-table-wrap) tbody tr:hover td,
+body .panel #annualReport :is(.report-table-wrap, .report-detailed-table-wrap) tbody tr:nth-child(even):hover td {
+  background: #eee4f3 !important;
+  color: #35233f !important;
+}

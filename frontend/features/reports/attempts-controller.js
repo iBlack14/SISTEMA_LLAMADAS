@@ -102,32 +102,50 @@ function getVisibleReportRows() {
       .some(value => String(value || "").toLocaleLowerCase("es").includes(query))));
 }
 
-async function loadUnifiedReportRows() {
+async function loadUnifiedReportRows({ force = false } = {}) {
   const status = document.getElementById("reportsLoadStatus");
   if (!dashboardState.sessionCode || !dashboardState.dashboardToken) {
     if (status) status.textContent = "Espera a que cargue tu historial.";
     return false;
   }
   const code = dashboardState.sessionCode;
+  const from = dashboardState.reportPeriod?.from || "";
+  const to = dashboardState.reportPeriod?.to || "";
+  const periodKey = `${from}:${to}`;
+  if (!force && dashboardState.reportCacheSession === code && dashboardState.reportLoadingPeriod === periodKey) return true;
+  if (!force && dashboardState.reportCacheSession === code && dashboardState.reportCachePeriod === periodKey) {
+    if (status) status.textContent = "";
+    renderCampaignReport();
+    return true;
+  }
   const request = ++dashboardState.reportRequestSerial;
   if (dashboardState.reportCacheSession !== code) {
     dashboardState.reportRowsCache = [];
     dashboardState.reportCacheSession = code;
+    dashboardState.reportCachePeriod = "";
+    dashboardState.reportLoadingPeriod = "";
   }
+  dashboardState.reportLoadingPeriod = periodKey;
   if (status) status.textContent = "Cargando historial…";
   try {
-    const response = await fetch(API_BASE + "/api/session/" + encodeURIComponent(code) + "/reports/attempts", {
+    const params = new URLSearchParams();
+    if (from && to) { params.set("from", from); params.set("to", to); }
+    const query = params.size ? `?${params}` : "";
+    const response = await fetch(API_BASE + "/api/session/" + encodeURIComponent(code) + "/reports/attempts" + query, {
       headers: { "X-Dashboard-Token": dashboardState.dashboardToken }
     });
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error(data.error || "No se pudo cargar el historial");
     if (dashboardState.sessionCode !== code || request !== dashboardState.reportRequestSerial) return false;
     dashboardState.reportRowsCache = (data.rows || []).map(item => mapCampaignReportRow(item));
+    dashboardState.reportCachePeriod = periodKey;
+    dashboardState.reportLoadingPeriod = "";
     if (status) status.textContent = "";
     renderCampaignReport();
     document.dispatchEvent(new CustomEvent("reports:data", { detail: { rows: getUnifiedReportRows() } }));
     return true;
   } catch (error) {
+    if (request === dashboardState.reportRequestSerial) dashboardState.reportLoadingPeriod = "";
     if (dashboardState.sessionCode === code && request === dashboardState.reportRequestSerial && status) {
       status.textContent = "No se pudo cargar el historial completo. Vuelve a abrir Reportes para reintentar.";
     }

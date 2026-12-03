@@ -12,6 +12,20 @@ function deviceLabel(name, workerId) {
 
 export function hydrateReportDetails(record, session, knownAttempts = new Map()) {
   const workers = new Map((session.phoneWorkers || []).map(worker => [String(worker.id), worker]));
+  // Las cabeceras de turno son ligeras: bastan para etiquetar los intentos
+  // históricos sin cargar todos los reportes de cada turno.
+  const shifts = (session.shiftManagement?.history || [])
+    .map(shift => ({
+      label: String(shift.label || "").trim(),
+      start: Date.parse(shift.startedAt || ""),
+      end: shift.endedAt ? Date.parse(shift.endedAt) : Infinity
+    }))
+    .filter(shift => shift.label && Number.isFinite(shift.start));
+  const shiftLabelFor = value => {
+    const time = Date.parse(value || "");
+    if (!Number.isFinite(time)) return "";
+    return shifts.find(shift => time >= shift.start && time <= shift.end)?.label || "";
+  };
   const calls = (record.history || []).map(attempt => {
     const saved = knownAttempts.get(attempt.attemptId) || {};
     const workerId = String(attempt.workerId || saved.workerId || "");
@@ -19,7 +33,7 @@ export function hydrateReportDetails(record, session, knownAttempts = new Map())
     return {
       ...saved, ...attempt, workerId,
       workerName: deviceLabel(workerName, workerId),
-      shiftLabel: attempt.shiftLabel || saved.shiftLabel || ""
+      shiftLabel: attempt.shiftLabel || saved.shiftLabel || shiftLabelFor(attempt.startedAt)
     };
   });
   const latestById = new Map(), latestByPhone = new Map();

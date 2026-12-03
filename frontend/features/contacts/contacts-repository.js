@@ -112,6 +112,10 @@ export function getRevision() {
   return revision;
 }
 
+export function isDatabaseReady() {
+  return ready;
+}
+
 export function connectDatabase(key, request) {
   if (loading && connectionKey === key) return loading;
   if (connectionKey && connectionKey !== key) {

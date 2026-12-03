@@ -150,7 +150,7 @@ runtime.app.post("/api/session/:code/workers/:workerId/hangup", (req, res) => {
   return res.json({ ok: true, code, workerId, contactId: contact?.id || null });
 });
 
-runtime.app.post("/api/session/:code/workers/:workerId/start-independent", (req, res) => {
+runtime.app.post("/api/session/:code/workers/:workerId/start-independent", async (req, res) => {
   const code = String(req.params.code || "").toUpperCase().trim();
   const workerId = String(req.params.workerId || "").trim();
   const session = runtime.sessions.get(code);
@@ -161,7 +161,7 @@ runtime.app.post("/api/session/:code/workers/:workerId/start-independent", (req,
   const sourceSessionCode = String(req.body?.sourceSessionCode || "").trim();
   const sourceListName = String(req.body?.sourceListName || "").trim();
   if (!submittedContacts.length && sourceSessionCode && sourceListName && req.user?.role === "ADMINISTRADOR") {
-    const sourceBook = runtime.sessions.get(sourceSessionCode)?.contactBook;
+    const sourceBook = await services.ensureContactBook(sourceSessionCode);
     if (sourceBook?.contacts?.length) {
       const called = services.annualBlocks();
       const blockedPhones = new Set(services.globalBlockedNumbers().map((entry) => phoneKey(entry.phone)));
@@ -179,6 +179,9 @@ runtime.app.post("/api/session/:code/workers/:workerId/start-independent", (req,
           list: sourceListName
         }));
     }
+  }
+  if (!submittedContacts.length && session.hasContactBook && !session.contactBook) {
+    session.contactBook = await services.ensureContactBook(code);
   }
   if (!submittedContacts.length && session.contactBook?.contacts?.length) {
     const slot = (session.pairingSlots || []).find((s) => s.deviceId === workerId);

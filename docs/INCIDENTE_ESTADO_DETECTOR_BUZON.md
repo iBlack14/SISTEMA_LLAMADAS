@@ -93,7 +93,11 @@ La corrección es cambiar el listener para aceptar `(payload, ack)` y responder 
 - `backend/sockets/utility-events.js` ahora recibe el evento heartbeat como `(payload, ack)`.
 - Se añadió `backend/__tests__/calls/heartbeat-ack.test.js`; la prueba dirigida pasó.
 - `VoicemailDetector.kt` asigna el cierre del reconocedor al hilo Vosk y evita cerrarlo desde el hilo lector mientras siga activo dentro del procesamiento nativo.
-- No se desplegó backend ni APK. La compilación Android no pudo validarse: el Gradle local terminó con error al detectar Java `25.0.4`; el cambio Kotlin requiere una compilación con JDK compatible antes de instalarlo.
+- El backend se desplegó al VPS en la imagen `llamadas1-heartbeat:20261201-hb1`; el servicio `llamadas1_llamadas` quedó en 1/1 y `/health` respondió 200. La imagen anterior se conservó localmente en el VPS como `llamadas1-rollback:20261201-hb1`.
+- La APK release 1.10 se compiló con JDK 17, `versionCode` superior y el mismo SHA-256 de certificado que la APK 1.9 instalada. Se instaló con `adb install -r`, conservando datos. Tras iniciar, reportó el modelo español listo, Shizuku conectado y detector listo.
+- Después del despliegue, la APK recibió pongs de heartbeat consecutivos (latencias aproximadas **0,38–1,5 s**) sin timeout ni reconexión durante la verificación inicial. El resultado no valida todavía el comportamiento del detector durante una llamada real prolongada.
+- La primera ejecución de Gradle con Java `25.0.4` falló; al usar el JDK 17 ya instalado, `:app:compileDebugKotlin` y `:app:assembleRelease` finalizaron correctamente.
+- Las pruebas dirigidas de heartbeat, sincronización, cola e idempotencia finalizaron con **22/22 aprobadas**, incluida la simulación concurrente de 30 dispositivos.
 
 #### Corrección estructural pendiente para el rendimiento
 
@@ -111,6 +115,6 @@ La cola global de persistencia y el snapshot transaccional siguen serializando t
 8. Medir una carga de listas de extremo a extremo y desglosar tiempos de parseo, merge, cola, persistencia, respuesta y render; no inferir el tiempo de importación solo a partir del GET posterior.
 9. Validar en un entorno controlado que el ACK de `app:heartbeat_ping` evita tres timeouts consecutivos y reconexiones; el cambio está aplicado localmente con prueba unitaria, pero aún no está desplegado.
 
-## Alcance de este documento
+## Alcance y estado del despliegue
 
-Este archivo registra el diagnóstico y la corrección recomendada. No cambia la APK ni el dashboard, no modifica ajustes del teléfono y no despliega cambios al VPS.
+Este archivo registra el diagnóstico y el estado de corrección. El backend y la APK 1.10 recibieron los cambios indicados arriba. La cola global de persistencia sigue pendiente de rediseño; no se modificó la base de datos ni se cambiaron Shizuku, firewall, usuarios o SSH.

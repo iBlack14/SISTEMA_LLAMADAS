@@ -52,6 +52,7 @@ function bindEvents() {
     dashboardState.reportWorkerFilter = "";
     dashboardState.reportResultFilter = "";
     dashboardActions.renderCampaignReport();
+    dashboardActions.loadUnifiedReportRows();
   });
   const shiftSelect = document.getElementById("reportShiftFilter");
   if (shiftSelect) shiftSelect.onchange = () => { dashboardState.reportShiftId = shiftSelect.value; dashboardActions.renderCampaignReport(); };

@@ -33,7 +33,6 @@ export function createDashboardLifecycle(dashboardState, dashboardActions) {
     dashboardActions.syncAudioButtons();
     dashboardActions.renderCampaignPanel();
     dashboardActions.restoreSavedSession();
-    loadAdminCallableLists();
 
     // Initialize admin message contacts when messages view is shown
     document.addEventListener("panel:view", (e) => {

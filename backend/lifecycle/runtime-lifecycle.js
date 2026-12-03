@@ -32,12 +32,23 @@ import {
 export function createRuntimeLifecycle(runtime, services) {
 let recordingRetentionTimer;
 async function bootstrap() {
+  const bootStartedAt = Date.now();
+  const bootStep = (name, startedAt = Date.now()) => {
+    console.info(`[BOOT] ${name} (${Date.now() - startedAt} ms)`);
+  };
+  console.info("[BOOT] Inicio del proceso");
+  let stepStartedAt = Date.now();
   const running = await probeRuntime(runtime.instancePort, runtime.instanceIdentity);
+  bootStep(`Comprobación de instancia: ${running}`, stepStartedAt);
   if (running === "same") { runtime.alreadyRunning(); process.exit(0); }
   if (running === "other") throw new Error(`El puerto ${runtime.instancePort} está ocupado por otro servicio. No se cerró ningún proceso.`);
+  stepStartedAt = Date.now();
   if (!await runtime.persistence.initDb()) throw new Error("No se pudo conectar a MySQL. Verifica el servicio MySQL y las variables DB_*.");
+  bootStep("Conexión y esquema MySQL listos", stepStartedAt);
   // Operational state is kept in memory: never run two writers on this database.
+  stepStartedAt = Date.now();
   const runtimeLock = await runtime.persistence.pool.getConnection();
+  bootStep("Conexión dedicada para bloqueo MySQL", stepStartedAt);
   let lock;
   const lockName = runtimeLockName(process.env);
   const retryUntil = Date.now() + 30000;
@@ -51,21 +62,32 @@ async function bootstrap() {
     if (Date.now() >= retryUntil) break;
     await new Promise(resolve => setTimeout(resolve, 2000));
   } while (true);
+  bootStep(`Bloqueo exclusivo MySQL ${Number(lock.acquired) === 1 ? "obtenido" : "no obtenido"}`, stepStartedAt);
   if (Number(lock.acquired) !== 1) {
     runtimeLock.release();
     if (await waitForRuntime(runtime.instancePort, runtime.instanceIdentity) === "same") { runtime.alreadyRunning(); process.exit(0); }
     throw new Error(`No se pudo obtener el bloqueo exclusivo de MySQL para ${process.env.DB_HOST}:${process.env.DB_PORT || 3306}/${process.env.DB_NAME}. Otra instancia sigue escribiendo en esa base; se evitó iniciar un segundo escritor.`);
   }
   // MySQL releases this dedicated connection's lock when the process exits.
+  stepStartedAt = Date.now();
   runtime.sessions = await runtime.persistence.load();
+  bootStep(`Carga de sesiones (${runtime.sessions.size})`, stepStartedAt);
+  stepStartedAt = Date.now();
   await services.loadDialExclusions();
+  bootStep("Exclusiones de marcación cargadas", stepStartedAt);
   if (process.env.AUTO_NORMALIZE_CONTACT_BOOKS === "1") {
+    stepStartedAt = Date.now();
     await runtime.persistence.normalizeContactBooks(runtime.sessions);
+    bootStep("Normalización automática de contactos", stepStartedAt);
   }
   runtime.auth.pool = runtime.persistence.pool;
+  stepStartedAt = Date.now();
   await runtime.auth.initialize();
+  bootStep("Autenticación inicializada", stepStartedAt);
   runtime.network.pool = runtime.persistence.pool;
+  stepStartedAt = Date.now();
   await runtime.network.initialize();
+  bootStep("Monitor de red inicializado", stepStartedAt);
   // Socket IDs and live calls cannot survive a backend restart. Return every
   // interrupted assignment to the retry queue so campaigns never stay stuck.
   for (const [code, loadedSession] of runtime.sessions.entries()) {
@@ -84,7 +106,9 @@ async function bootstrap() {
   // MySQL is the sole session/history store; file backups are optional exports.
   // Only save if there are sessions with pending changes to avoid unnecessary binlog writes.
   if (runtime.sessions.size > 0) {
+    stepStartedAt = Date.now();
     await runtime.persistence.save(runtime.sessions);
+    bootStep("Guardado inicial de sesiones", stepStartedAt);
   }
   runtime.persistence.startBackups();
   recordingRetentionTimer = startRecordingRetention(runtime.persistence.pool);
@@ -93,11 +117,14 @@ async function bootstrap() {
     console.error("[HISTORY] Reintento pendiente:", error.code || "STORAGE_UNAVAILABLE");
   }), 10000).unref();
   console.log(`[ARRANQUE] Sesiones cargadas=${runtime.sessions.size} modo=${runtime.persistence.status().mode}`);
+  stepStartedAt = Date.now();
   await runtime.workspaces.sweep();
+  bootStep("Limpieza de espacios de trabajo", stepStartedAt);
 
   const port = Number(process.env.PORT || 3000);
   const host = runtime.easypanel ? "0.0.0.0" : process.env.AUTH_LOCAL_ISOLATED === "1" ? process.env.HOST || "127.0.0.1" : "127.0.0.1";
   runtime.server.listen(port, host, () => {
+    bootStep(`Servidor escuchando en ${host}:${port}; arranque total ${Date.now() - bootStartedAt} ms`, bootStartedAt);
     console.log(`[ARRANQUE] API y llamadas escuchando en ${host}:${port}`);
   });
 }

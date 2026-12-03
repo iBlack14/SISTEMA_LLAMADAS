@@ -180,19 +180,46 @@ body:has(#networkView:not([hidden])) .panel {
 #networkView .equipment-position .indicator {
   min-height: 200px;
   padding: 18px 10px 0;
-  background: linear-gradient(135deg, #9c08d2 0%, #f000a9 100%) !important;
+  background: #79258e !important;
   border: 0 !important;
   border-radius: 11px;
   color: #ffffff !important;
   overflow: hidden;
   transform: none;
   filter: none;
-  box-shadow: 0 6px 18px rgba(156, 8, 210, 0.24) !important;
+  box-shadow: none !important;
+  backdrop-filter: none;
   transition: filter .16s ease;
 }
 
 #networkView .equipment-position .indicator:hover {
-  filter: brightness(1.06);
+  filter: none;
+}
+
+#networkView [data-tone=active] { --tone: #34d399; }
+#networkView [data-tone=dialing] { --tone: #fbbf24; }
+#networkView [data-tone=ready] { --tone: #c026d3; }
+#networkView [data-tone=offline] { --tone: #dc2626; }
+#networkView [data-tone=unknown] { --tone: #6b7280; }
+#networkView [data-tone=no-signal] { --tone: #9ca3af; }
+#networkView .indicator .indicator-dot {
+  background: var(--tone) !important;
+  border: 3px solid #fff;
+  box-shadow: none;
+  opacity: 1;
+}
+#networkView .indicator .indicator-dot::before,
+#networkView .indicator .indicator-dot::after { display: none; }
+#networkView .indicator .orb-list {
+  display: block;
+  width: 100%;
+  min-height: 2.6em;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-transform: none;
+  overflow-wrap: anywhere;
+  color: #fff !important;
 }
 
 #networkView .indicator .orb-num,
@@ -216,12 +243,12 @@ body:has(#networkView:not([hidden])) .panel {
 }
 
 #networkView .indicator .orb-connection[data-connection=connected] {
-  background: #16a34a !important;
+  background: #166534 !important;
   color: #ffffff !important;
 }
 
 #networkView .indicator .orb-connection[data-connection=disconnected] {
-  background: #e11d48 !important;
+  background: #be123c !important;
   color: #ffffff !important;
 }
 
@@ -246,7 +273,7 @@ body:has(#networkView:not([hidden])) .panel {
 }
 
 #networkView .equipment-position .equipment-number-btn {
-  background: linear-gradient(135deg, #9c08d2 0%, #f000a9 100%) !important;
+  background: #79258e !important;
   border-color: transparent !important;
   color: #fff !important;
   box-shadow: 0 4px 12px rgba(156, 8, 210, 0.22) !important;

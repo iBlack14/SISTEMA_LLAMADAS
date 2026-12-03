@@ -32,10 +32,12 @@ import {
  * Se construye una vez por proceso.
  */
 export function registerReports(runtime, services) {
+// Cache breve por consulta: repetir la misma búsqueda no vuelve a hidratar reportes.
+const reportsCache = new Map();
 // Se registra antes de las rutas de reportes: la compresión global de estáticos
 // se instala después y no alcanza a estas respuestas JSON grandes.
 runtime.app.use(
-  ["/api/reports/all", "/api/session/:code/reports/daily"],
+  ["/api/reports/all", "/api/session/:code/reports/daily", "/api/session/:code/reports/attempts"],
   compression({ threshold: 1024 })
 );
 runtime.app.get("/api/session/:code/reports/attempts", async (req, res) => {
@@ -86,6 +88,16 @@ runtime.app.get("/api/session/:code/reports/daily", async (req, res) => {
     });
   }
 
+  // Solo el rango pedido y las cabeceras de turno: la vista diaria no necesita
+  // campañas ni el resto del archivo histórico.
+  try {
+    await Promise.all([
+      runtime.persistence.loadShiftHeaders(code, session),
+      runtime.persistence.loadReportArchiveRange(code, session, { date, from, to })
+    ]);
+  }
+  catch { return res.status(503).json({ ok: false, error: "No se pudo cargar el historial de reportes." }); }
+
   const reports = services.reportData(session, from && to ? { from, to } : date).map(report => ({
     ...report,
     sessionCode: code,
@@ -102,12 +114,14 @@ runtime.app.get("/api/session/:code/reports/daily", async (req, res) => {
 });
 
 // Marcas del calendario: solo fecha y conteo, sin hidratar reportes completos.
-runtime.app.get("/api/session/:code/reports/calendar", (req, res) => {
+runtime.app.get("/api/session/:code/reports/calendar", async (req, res) => {
   const code = String(req.params.code || "").toUpperCase().trim();
   const session = runtime.sessions.get(code);
   if (!session) return res.status(404).json({ ok: false, error: "Sesion no encontrada" });
   const year = String(req.query.year || "");
   if (year && !/^\d{4}$/.test(year)) return res.status(400).json({ ok: false, error: "Año invalido" });
+  // Las marcas solo necesitan la cabecera de cada reporte, que ya está en memoria:
+  // no hace falta hidratar contactos ni intentos para dibujar el calendario.
   return res.json({ ok: true, dates: services.calendarReportDates(session, year) });
 });
 
@@ -142,12 +156,42 @@ runtime.app.get("/api/reports/all", runtime.auth.requireAdmin, async (req, res) 
     if (userId && !names.has(userId)) {
       return res.status(400).json({ ok: false, error: "El usuario seleccionado no existe." });
     }
-    const reports = [];
-    const reportBuildStartedAt = performance.now();
-    const reportContext = services.createReportContext();
+    const limaToday = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+    const includesToday = date ? date === limaToday : (!to || to >= limaToday);
+    const cacheKey = `${userId}|${date}|${from}|${to}`;
+    const cached = reportsCache.get(cacheKey);
+    const cacheTtl = includesToday ? 10000 : 120000;
+    if (cached && Date.now() - cached.at < cacheTtl) {
+      res.setHeader("X-Report-Cache", "hit");
+      res.setHeader("Server-Timing", "cache;dur=0");
+      return res.json(cached.body);
+    }
+    const matchesRange = record => {
+      const value = String(record?.date || "");
+      return date ? value === date : (!from || value >= from) && (!to || value <= to);
+    };
+    const range = { date, from, to };
+    const entries = [];
     for (const [code, session] of runtime.sessions) {
       const ownerId = workspaceOwners.get(code) || String(session.ownerUserId || "");
       if (!ownerId || (userId && ownerId !== userId)) continue;
+      entries.push({ code, session, ownerId, hasArchives: (session.reportArchive || []).some(matchesRange) });
+    }
+    const reportBuildStartedAt = performance.now();
+    // Carga en paralelo y solo lo necesario para las fechas pedidas: los detalles
+    // del archivo se acotan al rango y campañas/turnos completos solo entran si el
+    // rango incluye hoy (datos vivos). Antes se traían megabytes de más por sesión.
+    await Promise.all(entries.map(({ code, session, hasArchives }) => {
+      if (!hasArchives && !includesToday) return undefined;
+      const tasks = [runtime.persistence.loadShiftHeaders(code, session)];
+      if (hasArchives) tasks.push(runtime.persistence.loadReportArchiveRange(code, session, range));
+      if (includesToday) tasks.push(runtime.persistence.loadCampaignData(code, session));
+      return Promise.all(tasks);
+    }));
+    const reports = [];
+    const reportContext = services.createReportContext?.() || { restrictions: new Map(), blocked: new Set() };
+    for (const { code, session, ownerId, hasArchives } of entries) {
+      if (!hasArchives && !includesToday) continue;
       for (const report of services.reportData(session, from && to ? { from, to } : date, reportContext)) {
         reports.push({
           ...report,
@@ -168,13 +212,18 @@ runtime.app.get("/api/reports/all", runtime.auth.requireAdmin, async (req, res) 
     const reportBuildMs = performance.now() - reportBuildStartedAt;
     const totalMs = performance.now() - requestStartedAt;
     res.setHeader("Server-Timing", `users;dur=${usersQueryMs.toFixed(1)}, reports;dur=${reportBuildMs.toFixed(1)}, total;dur=${totalMs.toFixed(1)}`);
-    return res.json({ ok: true, reports, users: users.map(user => ({ id: String(user.id), username: user.username })), storage: runtime.persistence.status() });
-  } catch {
+    const body = { ok: true, reports, users: users.map(user => ({ id: String(user.id), username: user.username })), storage: runtime.persistence.status() };
+    if (reportsCache.size > 24) reportsCache.clear();
+    reportsCache.set(cacheKey, { at: Date.now(), body });
+    return res.json(body);
+  } catch (error) {
+    console.error("[REPORTS] /api/reports/all failed:", error.code || error.message);
     return res.status(503).json({ ok: false, error: "No se pudieron cargar los reportes de todos los usuarios." });
   }
 });
 
-// Marcas del calendario de todas las cuentas, sin el costo de reportData completo.
+// Marcas del calendario de todas las cuentas: solo cabeceras en memoria, sin
+// hidratar contactos/intentos (eso es lo que hacía lento este endpoint).
 runtime.app.get("/api/reports/calendar", runtime.auth.requireAdmin, async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const year = String(req.query.year || "");
@@ -215,6 +264,13 @@ runtime.app.post(
         error: "Sesion no encontrada"
       });
     }
+
+    try {
+      await runtime.persistence.loadCampaignData(code, session);
+      await runtime.persistence.loadShiftData(code, session);
+      await runtime.persistence.loadReportArchive(code, session);
+    }
+    catch { return res.status(503).json({ ok: false, error: "No se pudo cargar el historial de reportes." }); }
 
     const report = services.reportData(session).find(
       r => r.id === req.params.id
@@ -267,6 +323,7 @@ runtime.app.post(
       });
     }
 
+    await runtime.persistence.loadReportArchive(code, session);
     services.archiveCurrentCampaign(session);
 
     startCampaign(

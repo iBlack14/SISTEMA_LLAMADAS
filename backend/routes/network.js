@@ -34,42 +34,42 @@ runtime.app.get("/api/admin/callable-lists", runtime.auth.requireAdmin, async (r
       ORDER BY u.username,access.session_code`);
     const called = services.annualBlocks();
     const blockedPhones = new Set(services.globalBlockedNumbers().map(entry => phoneKey(entry.phone)));
+    const statsBySessionList = new Map();
+    const userBySession = new Map(rows.filter(row => row.session_code).map(row => [String(row.session_code), row]));
+    const addContact = (sessionCode, listName, phone) => {
+      const key = `${sessionCode}:${listName}`;
+      const stats = statsBySessionList.get(key) || { sessionCode, listName, total: 0, pending: 0 };
+      stats.total++;
+      const normalizedPhone = phoneKey(phone);
+      if (normalizedPhone && !called.has(normalizedPhone) && !blockedPhones.has(normalizedPhone)) stats.pending++;
+      statsBySessionList.set(key, stats);
+    };
+    if (runtime.persistence.contactBookStorageEnabled) {
+      const sessionCodes = [...userBySession.keys()];
+      if (sessionCodes.length) {
+        const [contacts] = await runtime.auth.pool.query(
+          `SELECT session_code,list_name,phone FROM vc_contact_book_contacts WHERE session_code IN (${sessionCodes.map(() => "?").join(",")})`,
+          sessionCodes);
+        for (const contact of contacts) addContact(contact.session_code, contact.list_name || "Principal", contact.phone);
+      }
+    } else {
+      for (const [sessionCode, row] of userBySession) {
+        for (const contact of runtime.sessions.get(sessionCode)?.contactBook?.contacts || []) {
+          addContact(sessionCode, contact.list || "Principal", contact.phone);
+        }
+      }
+    }
     const lists = [];
     const seenSessionList = new Set();
-    for (const row of rows) {
-      const sessionCode = String(row.session_code || "").trim();
-      if (!sessionCode) continue;
-      const book = runtime.sessions.get(sessionCode)?.contactBook;
-      if (!book?.contacts?.length) continue;
-      const byList = new Map();
-      for (const contact of book.contacts) {
-        const listName = String(contact.list || "Principal").trim() || "Principal";
-        let stats = byList.get(listName);
-        if (!stats) {
-          stats = { total: 0, pending: 0 };
-          byList.set(listName, stats);
-        }
-        stats.total += 1;
-        const key = phoneKey(contact.phone);
-        if (key && !called.has(key) && !blockedPhones.has(key)) {
-          stats.pending += 1;
-        }
-      }
-      for (const [listName, stats] of byList) {
-        const dedupeKey = `${sessionCode}:${listName}`;
-        if (seenSessionList.has(dedupeKey)) continue;
-        seenSessionList.add(dedupeKey);
-        lists.push({
-          key: `__user__:${sessionCode}:${listName}`,
-          sessionCode,
-          userId: row.user_id,
-          username: row.username,
-          role: row.role,
-          listName,
-          total: stats.total,
-          pending: stats.pending
-        });
-      }
+    for (const stats of statsBySessionList.values()) {
+      const { sessionCode, listName } = stats;
+      const row = userBySession.get(sessionCode);
+      const dedupeKey = `${sessionCode}:${listName}`;
+      if (!row || seenSessionList.has(dedupeKey)) continue;
+      seenSessionList.add(dedupeKey);
+      lists.push({ key: `__user__:${sessionCode}:${listName}`, sessionCode,
+        userId: row.user_id, username: row.username, role: row.role,
+        listName, total: stats.total, pending: stats.pending });
     }
     return res.json({ ok: true, lists });
   } catch (error) {
@@ -369,6 +369,7 @@ runtime.app.post("/api/users/:id/contact-book/import", runtime.auth.requireAdmin
     const code = sessionCodes[0];
     const session = runtime.sessions.get(code);
     if (!session) return res.status(404).json({ ok: false, error: "Sesión no encontrada." });
+    await services.ensureContactBook(code);
     const result = await runtime.historyGate.serialize(code, async () => {
       const merged = mergeImportedContactBatches(session.contactBook, [{ list: listName, contacts }], {
         annualBlocks: services.annualBlocks(),
@@ -382,6 +383,7 @@ runtime.app.post("/api/users/:id/contact-book/import", runtime.auth.requireAdmin
         throw error;
       }
       session.contactBook = normalizeBook(merged.book);
+      session.hasContactBook = true;
       session.contactBookRevision = Number(session.contactBookRevision || 0) + 1;
       session.updatedAt = Date.now();
       runtime.persistence.markContactBookDirty(code);
@@ -506,7 +508,8 @@ runtime.app.get("/api/network/equipment/:number/lists", runtime.auth.requireAdmi
     const snapshot = await runtime.network.snapshot();
     const item = snapshot.equipment.find(item => item.number === Number(req.params.number));
     if (!item?.deviceId) return res.status(404).json({ ok: false, error: "Equipo no vinculado." });
-    const { session, slot } = equipmentListTarget(item.deviceId);
+    const { code, session, slot } = equipmentListTarget(item.deviceId);
+    await services.ensureContactBook(code);
     const assignments = session.contactBook?.preferences?.pairingListAssignments || {};
     const lists = (session.contactBook?.lists || []).map(name => ({
       name,
@@ -525,8 +528,9 @@ runtime.app.post("/api/network/equipment/:number/lists", runtime.auth.requireAdm
     const item = snapshot.equipment.find(item => item.number === Number(req.params.number));
     if (!deviceId || item?.deviceId !== deviceId) return res.status(409).json({ ok: false, error: "El equipo cambió. Actualiza la página." });
     const target = equipmentListTarget(deviceId);
+    await services.ensureContactBook(target.code);
     await runtime.historyGate.serialize(target.code, async () => {
-      const { code, session, slot } = equipmentListTarget(deviceId);
+      const { code, session, slot } = target;
       const book = session.contactBook;
       if (!nextList || !book?.contacts?.some(c => (c.list || "Principal") === nextList)) {
         throw Object.assign(new Error("Selecciona una lista con contactos de esta cuenta."), { status: 400 });

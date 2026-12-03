@@ -2,7 +2,7 @@
 export const panelPaths = {
   calls: "/llamadas",
   contacts: "/contactos",
-  reports: "/reportes",
+  calendar: "/calendario",
   reservations: "/reservas",
   blocked: "/bloqueos",
   messages: "/mensajes"
@@ -12,7 +12,7 @@ export function showPanelView(view, { history: updateHistory = true } = {}) {
   const sections = {
     calls: "callsContent",
     contacts: "contactsContent",
-    reports: "annualReport",
+    calendar: "annualReport",
     reservations: "reservationsView",
     blocked: "blockedNumbersView",
     messages: "messagesView"
@@ -27,10 +27,8 @@ export function showPanelView(view, { history: updateHistory = true } = {}) {
   if (shiftBar) shiftBar.hidden = view !== "calls";
   const reportButton = document.getElementById("reportNavBtn");
   const blockedButton = document.getElementById("blockedNumbersOpen");
-  const reportBack = document.getElementById("reportBackBtn");
-  if (reportButton) reportButton.hidden = !reportButton.closest(".viavox-sidebar") && view === "reports";
+  if (reportButton) reportButton.hidden = true;
   if (blockedButton) blockedButton.hidden = !blockedButton.closest(".viavox-sidebar") && view === "blocked";
-  if (reportBack) reportBack.hidden = view !== "reports";
   const path = panelPaths[view];
   if (updateHistory && window.location.pathname !== path) {
     history.pushState(null, "", path);

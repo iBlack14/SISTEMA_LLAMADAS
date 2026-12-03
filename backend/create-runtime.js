@@ -58,7 +58,16 @@ export function createRuntime(projectRoot) {
   Object.assign(services, createReportData(runtime, services));
   Object.assign(services, createApkManager(runtime, services));
   Object.assign(services, createImportUrl(runtime, services));
-  runtime.persistence = new SessionPersistence();
+  runtime.persistence = new SessionPersistence(undefined, { lazyLoading: true });
+  services.ensureContactBook = async code => {
+    const session = runtime.sessions.get(code);
+    if (!session) return null;
+    if (!session.contactBook && session.hasContactBook) {
+      session.contactBook = await runtime.persistence.loadContactBook(code);
+      if (session.contactBook) session.hasContactBook = true;
+    }
+    return session.contactBook || null;
+  };
   runtime.instanceIdentity = runtimeIdentity(process.env, path.join(runtime.__dirname, ".."));
   runtime.instancePort = Number(process.env.PORT || 3000);
   runtime.alreadyRunning = () => console.log(`El servidor ya está activo en http://localhost:${runtime.instancePort}/. Usa esa dirección; no se inició otra instancia.`);

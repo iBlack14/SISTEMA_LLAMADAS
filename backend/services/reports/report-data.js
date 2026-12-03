@@ -17,7 +17,11 @@ function createReportContext() {
 }
 
 function reportData(session, date, context = createReportContext()) {
-  services.archiveCurrentCampaign(session);
+   // Una vista histórica puede tener solo cabeceras o contactos de recuperación.
+   // No reemplazar el archivo guardado con una campaña cargada parcialmente.
+   const code = [...runtime.sessions || []].find(([, value]) => value === session)?.[0];
+   const loadedTypes = runtime.persistence?.sessionEntityLoadedTypes?.get(code);
+   if (!loadedTypes || loadedTypes.has("campaign_contact")) services.archiveCurrentCampaign(session);
   const { restrictions, blocked } = context;
   const knownAttempts = new Map(collectReportAttempts(session).map(attempt => [attempt.attemptId, attempt]));
 

@@ -1,7 +1,7 @@
 import { showPanelView } from "../../app/navigation/panel-navigation.js";
 import { currentUser } from "../auth/auth-session.js";
 import { createReportData } from "./report-data.js?v=20261119-report-filter-fix1";
-import { createReportCalendar } from "./report-calendar.js?v=20261119-all-reports-default1";
+import { createReportCalendar } from "./report-calendar.js?v=20261202-fast";
 import { createReportDay } from "./report-day.js?v=20261119-global-detail-fix1";
 import { createReportDetailView } from "./report-detail-view.js?v=20261124-voice-ui5";
 
@@ -75,7 +75,7 @@ reportState.esc = value => String(value ?? "").replace(
   );
 reportState.bindReportNav = () => {
     reportState.$("reportNavBtn")?.addEventListener("click", () => {
-      showPanelView("reports");
+      showPanelView("calendar");
       reportActions.showCalendar();
     });
 
@@ -88,4 +88,8 @@ if (document.readyState === "loading") {
   } else {
     reportState.bindReportNav();
   }
-export const showCalendar = (...args) => reportActions.showCalendar(...args);
+export function showCalendar(...args) {
+  const openButton = reportState.$("reportNavBtn");
+  if (openButton?.onclick) openButton.click();
+  return reportActions.showCalendar(...args);
+}

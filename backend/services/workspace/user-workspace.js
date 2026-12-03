@@ -42,7 +42,7 @@ export class UserWorkspaces {
     const candidates = grants.map(row => ({code: row.session_code, session: sessions.get(row.session_code)}))
       .filter(item => item.session && (!item.session.ownerUserId || String(item.session.ownerUserId) === String(user.id)));
     candidates.sort((a,b) => {
-      const rich = item => Number(Boolean(item.session.contactBook || item.session.hasCallHistory));
+      const rich = item => Number(Boolean(item.session.contactBook || item.session.hasContactBook || item.session.hasCallHistory));
       return rich(b) - rich(a) || Number(b.session.updatedAt || 0) - Number(a.session.updatedAt || 0);
     });
     const selected = candidates.find(item => item.code === hint) || candidates[0] || this.create();

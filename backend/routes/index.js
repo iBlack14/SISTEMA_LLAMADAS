@@ -24,6 +24,30 @@ export function registerRoutes(runtime, services) {
   registerPages(runtime, services);
   registerRecordings(runtime);
   registerSessionAccess(runtime, services);
+  const loadSessionData = loader => async (req, res, next) => {
+    const code = String(req.params.code || "").toUpperCase().trim();
+    const session = runtime.sessions.get(code);
+    if (!session) return next();
+    try { await loader(code, session); next(); }
+    catch (error) {
+      console.error("[PERSISTENCE] Carga diferida fallida:", error.code || error.message);
+      return res.status(503).json({ ok: false, error: "No se pudo cargar la información de esta sesión." });
+    }
+  };
+  runtime.app.use("/api/session/:code/campaign", loadSessionData(async (code, session) => {
+    await runtime.persistence.loadCampaignData(code, session);
+    await runtime.persistence.loadShiftData(code, session);
+  }));
+  runtime.app.use(["/api/session/:code/turn", "/api/session/:code/turns"],
+    loadSessionData((code, session) => runtime.persistence.loadShiftData(code, session)));
+  // Las vistas de reportes cargan solo lo que necesitan (rango de fechas y
+  // cabeceras de turno) dentro de cada ruta: precargar aquí campañas, turnos y
+  // todo el archivo histórico hacía que una consulta corta tardara minutos.
+  runtime.app.use("/api/session/:code/session/finalize", loadSessionData(async (code, session) => {
+    await runtime.persistence.loadCampaignData(code, session);
+    await runtime.persistence.loadShiftData(code, session);
+    await runtime.persistence.loadReportArchive(code, session);
+  }));
   registerDevices(runtime, services);
   registerSessions(runtime, services);
   registerReports(runtime, services);

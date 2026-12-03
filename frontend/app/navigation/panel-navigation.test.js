@@ -6,7 +6,7 @@ test("panel visibility, active event and URL stay synchronized", () => {
   const sections = {
     calls: "callsContent",
     contacts: "contactsContent",
-    reports: "annualReport",
+    calendar: "annualReport",
     blocked: "blockedNumbersView",
     messages: "messagesView"
   };

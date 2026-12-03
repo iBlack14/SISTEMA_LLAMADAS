@@ -153,3 +153,24 @@
   #annualReport .months-grid { grid-template-columns: 1fr !important; gap: 14px; }
   #annualReport .calendar-nav strong { min-width: 0; }
 }
+
+/* Estado de carga al pedir los reportes de un día o rango. */
+#annualReport .report-range-fab.is-loading { position: relative; }
+#annualReport .report-range-fab.is-loading::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, .35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: report-spin .8s linear infinite;
+}
+#annualReport .report-range-fab.is-loading button { opacity: .75; cursor: progress; }
+#annualReport #calendarRangeHint[data-loading="1"] { color: #79258e; font-weight: 600; }
+@keyframes report-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  #annualReport .report-range-fab.is-loading::after { animation-duration: 2.4s; }
+}

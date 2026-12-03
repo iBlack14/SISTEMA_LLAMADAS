@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { inflateSync } from "node:zlib";
 import { isDeepStrictEqual } from "node:util";
 import mysql from "mysql2/promise";
 import { monitorEventLoopDelay } from "node:perf_hooks";
@@ -38,11 +39,45 @@ function encodeSessionState(data) {
 // services/API, but are stored as independently updated MySQL rows.
 const SHIFT_HISTORY_ENTITY_TYPES = new Set(["shift_history", "shift_report", "shift_unfinished"]);
 const REPORT_ARCHIVE_ENTITY_TYPES = ["report_archive", "archive_contact", "archive_attempt"];
-
+// El MySQL remoto responde con ~200 ms de latencia y cada conexión tiene un
+// ancho de banda efectivo muy bajo: repartir una lectura pesada entre varias
+// conexiones multiplica el rendimiento (medido ~10x con 4-8 conexiones).
+const REPORT_QUERY_CONCURRENCY = Math.max(1, Math.min(24, Number(process.env.REPORT_QUERY_CONCURRENCY) || 12));
+const reportQueryQueue = [];
+let reportQueriesActive = 0;
+function runReportQuery(task) {
+  return new Promise((resolve, reject) => {
+    const run = () => {
+      reportQueriesActive += 1;
+      Promise.resolve().then(task).then(
+        result => { reportQueriesActive -= 1; drainReportQueries(); resolve(result); },
+        error => { reportQueriesActive -= 1; drainReportQueries(); reject(error); }
+      );
+    };
+    if (reportQueriesActive < REPORT_QUERY_CONCURRENCY) run();
+    else reportQueryQueue.push(run);
+  });
+}
+function drainReportQueries() {
+  while (reportQueriesActive < REPORT_QUERY_CONCURRENCY && reportQueryQueue.length) {
+    reportQueryQueue.shift()();
+  }
+}
+// entity_id es "<archivo>:<contacto|intento>". El collation unicode_ci trata
+// algunos signos como equivalentes, así que el prefijo se filtra con LIKE
+// (escapando los comodines que puede contener el id del archivo).
+function archivePrefix(id) {
+  return `${String(id).replace(/[!%_]/g, char => `!${char}`)}:%`;
+}
+const SESSION_ENTITY_TYPES = [
+  "campaign_contact", "campaign_attempt", "campaign_history",
+  "shift_pendingContacts", "shift_currentReport", "shift_closedContacts", "shift_sessionHistory",
+  "shift_history", "shift_report", "shift_unfinished", "report_archive", "archive_contact", "archive_attempt"
+];
 export function splitSessionData(session = {}, { preserveShiftHistory = false, preserveReportArchive = false, lazyShiftDetails = false } = {}) {
   const data = { ...session };
   delete data.dashboardSocketId; delete data.phoneSocketId; delete data.activePhoneSocketId; delete data.workerCursor;
-  delete data.contactBook;
+  delete data.contactBook; delete data.hasContactBook;
   const rows = [];
   const shiftUnfinishedRows = [];
   const shiftHistoryIds = (session.shiftManagement?.history || []).map(item => String(item.id || "")).filter(Boolean);
@@ -173,8 +208,9 @@ function contactBookRowValues(code, contact, position) {
 
 /** Session compatibility plus an independent, durable and replayable attempt ledger. */
 export class SessionPersistence {
-  constructor(filePath = "server/sessions.json", { env = process.env, poolFactory = mysql.createPool, databaseOnly = true } = {}) {
+  constructor(filePath = "server/sessions.json", { env = process.env, poolFactory = mysql.createPool, databaseOnly = true, lazyLoading = false } = {}) {
     this.databaseOnly = databaseOnly;
+    this.lazyLoading = lazyLoading;
     this.filePath = path.resolve(filePath);
     this.historyPath = this.filePath + ".call-history.json";
     this.backupDir = path.resolve(env.CALL_BACKUP_DIR || path.join(path.dirname(this.filePath), "backups"));
@@ -204,6 +240,16 @@ this.env = env;
     this.dirtySessionVersions = new Map();
     this.attemptsRevision = 0;
     this.contactBookCache = new Map();
+    this.contactBookMetadata = new Map();
+    this.contactBookLoads = new Map();
+    this.reportArchiveLoads = new Map();
+    this.reportArchiveLoaded = new Set();
+    this.reportArchiveDetailIds = new Map();
+    this.reportArchivePartial = new Set();
+    this.shiftHeadersLoaded = new Set();
+    this.shiftHistoryLoaded = new Set();
+    this.sessionEntityLoadedTypes = new Map();
+    this.sessionEntityLoads = new Map();
     this.normalizedContactBooks = new Set();
     this.dirtyContactBooks = new Set();
     this.contactBookVersions = new Map();
@@ -333,7 +379,10 @@ this.env = env;
   async initDb() {
     if (!this.databaseConfigured) return false;
     try {
-      if (!this.pool) this.pool = this.poolFactory(this.poolConfig);
+      if (!this.pool) {
+        this.pool = this.poolFactory(this.poolConfig);
+        this.reportConnectionReady = new WeakSet();
+      }
       await this.pool.query("SELECT 1");
       if (!this.schemaReady) {
         for (const ddl of HISTORY_SCHEMA) await this.pool.query(ddl);
@@ -353,6 +402,20 @@ this.env = env;
   }
 
   async load() {
+    const loadStartedAt = Date.now();
+    const measuredQuery = async (label, sql, params) => {
+      const startedAt = Date.now();
+      console.info(`[BOOT] MySQL load query start: ${label}`);
+      try {
+        const result = await this.pool.query(sql, params);
+        console.info(`[BOOT] MySQL load query done: ${label} (${Date.now() - startedAt} ms)`);
+        return result;
+      } catch (error) {
+        console.error(`[BOOT] MySQL load query failed: ${label} (${Date.now() - startedAt} ms; ${error.code || error.message})`);
+        throw error;
+      }
+    };
+    console.info("[BOOT] Carga de sesiones: inicio");
     if (this.databaseOnly && !this.databaseConfigured) throw new Error("Configura DB_HOST, DB_NAME y DB_USER en .env. MySQL es obligatorio.");
     const disk = this.databaseOnly ? null : await this.readJson(this.historyPath, null);
     if (disk && (disk.version !== 1 || !Array.isArray(disk.records))) {
@@ -366,12 +429,12 @@ this.env = env;
     let mysqlSessionRows = null;
     if (await this.initDb()) {
       try {
-        const [[sessionRowsMigration]] = await this.pool.query(
+        const [[sessionRowsMigration]] = await measuredQuery("migración de filas de sesión",
           "SELECT migration_id FROM vc_schema_migrations WHERE migration_id=?", [SESSION_ROWS_MIGRATION_ID]);
         const sessionRowsEnabled = Boolean(sessionRowsMigration);
         let sessions;
         if (sessionRowsEnabled) {
-          const [stateRows] = await this.pool.query(
+          const [stateRows] = await measuredQuery("estado de sesiones",
             "SELECT session_code,state_key,CAST(state_value AS CHAR CHARACTER SET utf8mb4) AS state_value FROM vc_session_state");
           const states = new Map();
           for (const row of stateRows) {
@@ -385,65 +448,102 @@ this.env = env;
           });
           this.sessionRowsStorageEnabled = true;
         } else {
-          const [legacyRows] = await this.pool.query("SELECT id, data FROM sessions");
+          const [legacyRows] = await measuredQuery("sesiones legacy", "SELECT id, data FROM sessions");
           sessions = legacyRows;
           this.sessionRowsStorageEnabled = false;
         }
-        const [attempts] = await this.pool.query("SELECT session_code, row_data FROM vc_call_attempts");
-        const [bookMetadataRows] = await this.pool.query("SELECT session_code, revision, book_data FROM vc_contact_book_meta");
-        const [bookContactRows] = await this.pool.query("SELECT session_code, contact_id, contact_data FROM vc_contact_book_contacts ORDER BY session_code,position,contact_id");
-        const [[contactBookMigration]] = await this.pool.query(
-          "SELECT migration_id FROM vc_schema_migrations WHERE migration_id=?", [CONTACT_BOOK_MIGRATION_ID]);
+        // The session state is loaded first because it defines which sessions
+        // exist. Once that snapshot is available, independent history and
+        // migration metadata reads can run together instead of serially.
+        const [attemptResult, bookMetadataResult, contactBookMigrationResult,
+          sessionDataMigrationResult, shiftDetailsMigrationResult] = await Promise.all([
+          measuredQuery("historial de llamadas", this.lazyLoading
+            ? "SELECT session_code,attempt_id,phone,started_at,technical_result FROM vc_call_attempts"
+            : "SELECT session_code, row_data FROM vc_call_attempts"),
+          measuredQuery("metadatos de bases de contactos", this.lazyLoading
+            ? "SELECT session_code,revision FROM vc_contact_book_meta"
+            : "SELECT session_code, revision, book_data FROM vc_contact_book_meta"),
+          measuredQuery("migración de bases de contactos",
+            "SELECT migration_id FROM vc_schema_migrations WHERE migration_id=?", [CONTACT_BOOK_MIGRATION_ID]),
+          measuredQuery("migración de datos de sesión",
+            "SELECT migration_id FROM vc_schema_migrations WHERE migration_id=?", [SESSION_DATA_MIGRATION_ID]),
+          measuredQuery("migración de detalles de turno",
+            "SELECT migration_id FROM vc_schema_migrations WHERE migration_id=?", [SHIFT_DETAILS_MIGRATION_ID])
+        ]);
+        const [attempts] = attemptResult;
+        const [bookMetadataRows] = bookMetadataResult;
+        const [[contactBookMigration]] = contactBookMigrationResult;
         this.contactBookStorageEnabled = Boolean(contactBookMigration);
-        const [[sessionDataMigration]] = await this.pool.query(
-          "SELECT migration_id FROM vc_schema_migrations WHERE migration_id=?", [SESSION_DATA_MIGRATION_ID]);
+        const [[sessionDataMigration]] = sessionDataMigrationResult;
         this.sessionDataStorageEnabled = Boolean(sessionDataMigration);
-        const [[shiftDetailsMigration]] = await this.pool.query(
-          "SELECT migration_id FROM vc_schema_migrations WHERE migration_id=?", [SHIFT_DETAILS_MIGRATION_ID]);
+        const [[shiftDetailsMigration]] = shiftDetailsMigrationResult;
         this.shiftDetailsStorageEnabled = Boolean(shiftDetailsMigration);
         mysqlSessionRows = sessions.length;
         const remote = Object.fromEntries(sessions.map(row => [row.id, parseJson(row.data)]));
-        if (this.sessionDataStorageEnabled) {
-          const entityQuery = this.shiftDetailsStorageEnabled
-            ? "SELECT session_code,entity_type,entity_id,position,row_data FROM vc_session_entities WHERE entity_type<>'shift_unfinished' ORDER BY session_code,entity_type,position"
-            : "SELECT session_code,entity_type,entity_id,position,row_data FROM vc_session_entities ORDER BY session_code,entity_type,position";
-          const [entityRows] = await this.pool.query(entityQuery);
+        if (this.sessionDataStorageEnabled && this.lazyLoading) {
+          // Archive contacts/attempts are only needed by report views. Keep the
+          // small archive headers at boot and fetch their heavy detail rows on demand.
+          // Boot only needs the small archive index. Campaign and turn rows are
+          // loaded for active workspaces or when their API/module is requested.
+          const [entityRows] = await measuredQuery("índice de reportes",
+            "SELECT session_code,entity_type,entity_id,position,row_data FROM vc_session_entities WHERE entity_type='report_archive'");
           const entitiesBySession = new Map();
           for (const row of entityRows) {
             if (!entitiesBySession.has(row.session_code)) entitiesBySession.set(row.session_code, []);
             entitiesBySession.get(row.session_code).push(row);
             this.cacheSessionEntity(JSON.stringify([row.session_code,row.entity_type,row.entity_id]), JSON.stringify([Number(row.position),parseJson(row.row_data)]));
           }
+          for (const code of Object.keys(remote)) this.sessionEntityLoadedTypes.set(code, new Set(["report_archive"]));
           for (const [code, data] of Object.entries(remote)) remote[code] = hydrateSessionData(data, entitiesBySession.get(code) || [], {
             lazyShiftDetails: this.shiftDetailsStorageEnabled
           });
+        } else if (this.sessionDataStorageEnabled) {
+          const [entityRows] = await measuredQuery("entidades de sesión",
+            "SELECT session_code,entity_type,entity_id,position,row_data FROM vc_session_entities");
+          const entitiesBySession = new Map();
+          for (const row of entityRows) {
+            if (!entitiesBySession.has(row.session_code)) entitiesBySession.set(row.session_code, []);
+            entitiesBySession.get(row.session_code).push(row);
+            this.cacheSessionEntity(JSON.stringify([row.session_code,row.entity_type,row.entity_id]),
+              JSON.stringify([Number(row.position),parseJson(row.row_data)]));
+          }
+          for (const [code, data] of Object.entries(remote)) {
+            remote[code] = hydrateSessionData(data, entitiesBySession.get(code) || [], {
+              lazyShiftDetails: this.shiftDetailsStorageEnabled
+            });
+            this.sessionEntityLoadedTypes.set(code, new Set(SESSION_ENTITY_TYPES));
+            this.reportArchiveLoaded.add(code);
+            this.shiftHistoryLoaded.add(code);
+          }
         }
         // A pending local snapshot is an outbox and must be replayed, never discarded.
         chosen = this.pendingDatabase ? { ...remote, ...local } : sessions.length ? remote : local;
         loadSource = this.pendingDatabase ? "mysql+local-outbox" : sessions.length ? "mysql" : "mysql-empty";
-        const bookMetadata = new Map(bookMetadataRows.map(row => [row.session_code, {
-          revision: Number(row.revision || 0), data: parseJson(row.book_data)
-        }]));
-        const contactsBySession = new Map();
-        for (const row of bookContactRows) {
-          if (!contactsBySession.has(row.session_code)) contactsBySession.set(row.session_code, []);
-          contactsBySession.get(row.session_code).push(parseJson(row.contact_data));
+        for (const [code, session] of Object.entries(chosen)) {
+          if (this.lazyLoading && Object.keys(session.campaign?.assignments || {}).length)
+            await this.loadInterruptedCampaignContacts(code, session);
         }
+        const bookMetadata = new Map(bookMetadataRows.map(row => [row.session_code, {
+          revision: Number(row.revision || 0), data: row.book_data == null ? null : parseJson(row.book_data)
+        }]));
+        this.contactBookMetadata = bookMetadata;
         for (const [code, session] of Object.entries(chosen)) {
           if (this.sessionDataStorageEnabled) this.shiftHistorySourceRefs.set(code, session.shiftManagement?.history || null);
           const storedBook = bookMetadata.get(code);
           if (storedBook) {
-            session.contactBook = {
-              ...storedBook.data,
-              contacts: contactsBySession.get(code) || []
-            };
             session.contactBookRevision = storedBook.revision;
-            this.normalizedContactBooks.add(code);
+            session.hasContactBook = true;
           }
-          if (session.contactBook) this.contactBookCache.set(code, session.contactBook);
+          if (session.contactBook) {
+            session.hasContactBook = true;
+            this.contactBookCache.set(code, session.contactBook);
+          }
         }
         for (const entry of attempts) {
-          const row = parseJson(entry.row_data);
+          const row = this.lazyLoading ? {
+            attemptId: String(entry.attempt_id), phone: entry.phone || "",
+            startedAt: entry.started_at || null, technicalResult: entry.technical_result || ""
+          } : parseJson(entry.row_data);
           const key = keyOf(entry.session_code, row);
           if (this.pendingDatabase) {
             const localRow = this.records.get(key)?.row;
@@ -452,12 +552,11 @@ this.env = env;
           } else this.remember(entry.session_code, row, false);
           if (JSON.stringify(this.records.get(key)?.row) !== JSON.stringify(row)) this.dirty.add(key);
         }
-        // Preserve pre-migration database contents before the first backfill.
-        if (!this.databaseOnly) await this.backup("before-migration", { version: 1, sessions: remote, records: attempts.map(entry => ({
-          code: entry.session_code, row: parseJson(entry.row_data)
-        })) });
+        // Migration scripts create explicit backups before changing data. Normal
+        // application startup must not export the complete call history.
         // Backfill local records missing from MySQL (idempotent on the primary key).
-        const remoteKeys = new Set(attempts.map(entry => keyOf(entry.session_code, parseJson(entry.row_data))));
+        const remoteKeys = new Set(attempts.map(entry => keyOf(entry.session_code, this.lazyLoading
+          ? { attemptId: String(entry.attempt_id) } : parseJson(entry.row_data))));
         for (const key of this.records.keys()) if (!remoteKeys.has(key)) this.dirty.add(key);
       } catch (error) {
         this.usingDb = false;
@@ -471,14 +570,18 @@ this.env = env;
     }
 
     this.lastSnapshot = chosen;
+    // Build once: scanning every attempt for every session turns startup into
+    // O(sessions × attempts) on installations with a large call history.
+    const sessionsWithCallHistory = new Set([...this.records.values()].map(entry => entry.code));
     const result = new Map();
     for (const [code, session] of Object.entries(chosen)) {
       for (const row of collectCallAttempts(session)) this.remember(code, row);
-      if ([...this.records.values()].some(entry => entry.code === code)) session.hasCallHistory = true;
+      if (sessionsWithCallHistory.has(code)) session.hasCallHistory = true;
       result.set(code, this.cleanSessionOnLoad(session));
     }
     const summary = this.summarizeSessions(chosen);
-    console.info(`[PERSISTENCE] Load source=${loadSource} mysqlTarget=${this.env.DB_HOST}:${Number(this.env.DB_PORT || 3306)}/${this.env.DB_NAME} mysqlRows=${mysqlSessionRows ?? "unavailable"} sessions=${summary.sessions} contactBooks=${summary.contactBooks} lists=${summary.lists} contacts=${summary.contacts} attempts=${this.records.size}`);
+    console.info(`[PERSISTENCE] Load source=${loadSource} mysqlTarget=${this.env.DB_HOST}:${Number(this.env.DB_PORT || 3306)}/${this.env.DB_NAME} mysqlRows=${mysqlSessionRows ?? "unavailable"} sessions=${summary.sessions} contactBooksAvailable=${this.contactBookMetadata.size} contactBooksLoaded=${summary.contactBooks} listsLoaded=${summary.lists} contactsLoaded=${summary.contacts} attempts=${this.records.size}`);
+    console.info(`[BOOT] Carga de sesiones finalizada (${Date.now() - loadStartedAt} ms)`);
     return result;
   }
 
@@ -552,6 +655,248 @@ this.env = env;
     } finally {
       connection.release();
     }
+  }
+
+  async loadContactBook(code) {
+    if (this.contactBookCache.has(code)) return this.contactBookCache.get(code);
+    if (!this.databaseConfigured || !this.contactBookStorageEnabled) return null;
+    if (this.contactBookLoads.has(code)) return this.contactBookLoads.get(code);
+    const metadata = this.contactBookMetadata.get(code);
+    if (!metadata) return null;
+    const pending = (async () => {
+      await this.saveChain;
+      if (!metadata.data) {
+        const [[stored]] = await this.pool.query(
+          "SELECT revision,book_data FROM vc_contact_book_meta WHERE session_code=?", [code]);
+        if (!stored) return null;
+        metadata.revision = Number(stored.revision || 0);
+        metadata.data = parseJson(stored.book_data);
+      }
+      const [rows] = await this.pool.query(
+        "SELECT contact_data FROM vc_contact_book_contacts WHERE session_code=? ORDER BY position,contact_id", [code]);
+      const book = { ...metadata.data, contacts: rows.map(row => parseJson(row.contact_data)) };
+      this.contactBookCache.set(code, book);
+      this.normalizedContactBooks.add(code);
+      return book;
+    })().finally(() => this.contactBookLoads.delete(code));
+    this.contactBookLoads.set(code, pending);
+    return pending;
+  }
+
+  async loadSessionEntities(code, session, requestedTypes) {
+    if (!this.databaseConfigured || !this.sessionDataStorageEnabled || !session) return session;
+    const loaded = this.sessionEntityLoadedTypes.get(code) || new Set();
+    const types = [...new Set(requestedTypes)].filter(type => SESSION_ENTITY_TYPES.includes(type) && !loaded.has(type));
+    if (!types.length) return session;
+    const loadKey = JSON.stringify([code, types.slice().sort()]);
+    if (this.sessionEntityLoads.has(loadKey)) return this.sessionEntityLoads.get(loadKey);
+    const pending = (async () => {
+      const startedAt = Date.now();
+      await this.saveChain;
+      const [rows] = await this.pool.query(
+        `SELECT entity_type,entity_id,position,row_data FROM vc_session_entities
+         WHERE session_code=? AND entity_type IN (${types.map(() => "?").join(",")})
+         ORDER BY entity_type,position`, [code, ...types]);
+      console.info(`[BOOT] MySQL lazy entities loaded code=${code} types=${types.join(",")} rows=${rows.length} (${Date.now() - startedAt} ms)`);
+      for (const row of rows) this.cacheSessionEntity(
+        JSON.stringify([code,row.entity_type,row.entity_id]),
+        JSON.stringify([Number(row.position),parseJson(row.row_data)]));
+      const hydrated = hydrateSessionData(session, rows, { lazyShiftDetails: this.shiftDetailsStorageEnabled });
+      if (types.some(type => type.startsWith("campaign_"))) session.campaign = hydrated.campaign;
+      if (types.some(type => type.startsWith("shift_"))) session.shiftManagement = hydrated.shiftManagement;
+      if (types.includes("archive_contact") || types.includes("archive_attempt")) {
+        const archiveRows = session.reportArchive || [];
+        const byId = new Map(archiveRows.map(archive => [String(archive.id), archive]));
+        for (const archive of archiveRows) { archive.contacts = []; archive.history = []; }
+        for (const row of rows) {
+          const value = parseJson(row.row_data);
+          const archive = byId.get(String(value.archiveId || ""));
+          if (!archive) continue;
+          if (row.entity_type === "archive_contact") archive.contacts.push(value.contact);
+          else if (row.entity_type === "archive_attempt") archive.history.push(value.attempt);
+        }
+        this.reportArchiveDetailIds.set(code, new Set(archiveRows.map(archive => String(archive.id))));
+        this.reportArchivePartial.delete(code);
+      }
+      for (const type of types) loaded.add(type);
+      this.sessionEntityLoadedTypes.set(code, loaded);
+      if (types.some(type => type.startsWith("shift_"))) this.shiftHistoryLoaded.add(code);
+      if (types.includes("archive_contact") || types.includes("archive_attempt")) this.reportArchiveLoaded.add(code);
+      return session;
+    })().finally(() => this.sessionEntityLoads.delete(loadKey));
+    this.sessionEntityLoads.set(loadKey, pending);
+    return pending;
+  }
+
+  // Lee una ventana de filas y la trae comprimida en un solo paquete. Con
+  // ~200 ms de latencia y poco ancho de banda por conexión, agrupar y comprimir
+  // en el servidor reduce la transferencia ~5x frente a fila por fila.
+  async queryCompressedRows(sql, params) {
+    this.reportConnectionReady ||= new WeakSet();
+    const connection = await this.pool.getConnection();
+    try {
+      if (!this.reportConnectionReady.has(connection)) {
+        await connection.query("SET SESSION group_concat_max_len = 16777216");
+        this.reportConnectionReady.add(connection);
+      }
+      return await connection.query(sql, params);
+    } finally {
+      connection.release();
+    }
+  }
+
+  async loadReportArchive(code, session) {
+    const pendingRange = this.sessionEntityLoads.get(JSON.stringify([code, "archive-range"]));
+    if (pendingRange) await pendingRange;
+    await this.loadSessionEntities(code, session, ["archive_contact", "archive_attempt"]);
+    return session.reportArchive || [];
+  }
+
+  // Carga solo los contactos/intentos de los reportes que caen en el rango pedido.
+  // Evita transferir todo el archivo histórico cuando el usuario abre un día o un rango corto.
+  async loadReportArchiveRange(code, session, range = {}) {
+    const date = String(range.date || "");
+    const from = String(range.from || "");
+    const to = String(range.to || "");
+    if (!date && !(from && to)) return this.loadReportArchive(code, session);
+    if (!this.databaseConfigured || !this.sessionDataStorageEnabled || !session) return session.reportArchive || [];
+    if (this.reportArchiveLoaded.has(code)) return session.reportArchive || [];
+    const rangeLoadKey = JSON.stringify([code, "archive-range"]);
+    if (this.sessionEntityLoads.has(rangeLoadKey)) {
+      await this.sessionEntityLoads.get(rangeLoadKey);
+      return this.loadReportArchiveRange(code, session, range);
+    }
+    const archives = session.reportArchive || [];
+    const matches = record => {
+      const value = String(record.date || "");
+      return date ? value === date : (!from || value >= from) && (!to || value <= to);
+    };
+    const selected = archives.filter(matches);
+    if (!selected.length) return archives;
+    const loaded = this.reportArchiveDetailIds.get(code) || new Set();
+    const byId = new Map(selected.map(archive => [String(archive.id), archive]));
+    const missing = [...byId.keys()].filter(id => !loaded.has(id));
+    if (!missing.length) return archives;
+    const loadKey = rangeLoadKey;
+    if (this.sessionEntityLoads.has(loadKey)) {
+      await this.sessionEntityLoads.get(loadKey);
+      return archives;
+    }
+    const pending = (async () => {
+      const startedAt = Date.now();
+      await this.saveChain;
+      // Rango de posiciones por reporte para trocear la lectura. La consulta
+      // agregada es barata porque el índice (session_code,entity_type,position)
+      // incluye la PK y se resuelve sin leer las filas completas.
+      const bounds = await Promise.all(missing.map(async id => {
+        const [[row]] = await runReportQuery(() => this.pool.query(
+          `SELECT MIN(position) mn,MAX(position) mx FROM vc_session_entities
+           WHERE session_code=? AND entity_type IN ('archive_contact','archive_attempt')
+             AND entity_id LIKE ? ESCAPE '!'`, [code, archivePrefix(id)]));
+        return { id, mn: Number(row?.mn ?? 0), mx: Number(row?.mx ?? -1) };
+      }));
+      // Ventanas de ~900 posiciones: suficientes filas por consulta para no
+      // pagar la latencia y suficientes consultas para usar varias conexiones.
+      const WINDOW = 900;
+      const jobs = [];
+      for (const { id, mn, mx } of bounds) {
+        if (!Number.isFinite(mn) || mx < mn) continue;
+        for (let lo = mn; lo <= mx; lo += WINDOW) {
+          const hi = Math.min(lo + WINDOW - 1, mx);
+          jobs.push({ id, lo, hi });
+        }
+      }
+      const parts = await Promise.all(jobs.map(async ({ id, lo, hi }) => {
+        const [result] = await runReportQuery(() => this.queryCompressedRows(
+          `SELECT COUNT(*) AS row_count, COMPRESS(GROUP_CONCAT(row_data ORDER BY entity_type,position SEPARATOR '\n')) AS payload
+           FROM vc_session_entities FORCE INDEX (vc_session_entity_order)
+           WHERE session_code=? AND entity_type IN ('archive_contact','archive_attempt')
+             AND position>=? AND position<=? AND entity_id LIKE ? ESCAPE '!'`,
+          [code, lo, hi, archivePrefix(id)]));
+        const blob = result[0]?.payload;
+        if (!blob && !Number(result[0]?.row_count)) return [];
+        if (!blob) throw new Error("No se pudo leer el archivo comprimido.");
+        const text = inflateSync(Buffer.from(blob).subarray(4)).toString("utf8");
+        const decoded = text ? text.split("\n").map(line => parseJson(line)) : [];
+        if (decoded.length !== Number(result[0].row_count)) throw new Error("Archivo de reportes incompleto.");
+        return decoded;
+      }));
+      const rows = parts.flat();
+      let loadedRows = 0;
+      console.info(`[BOOT] MySQL archive range loaded code=${code} range=${date || `${from}..${to}`} reports=${missing.length} rows=${rows.length} queries=${jobs.length} (${Date.now() - startedAt} ms)`);
+      for (const archive of selected) {
+        if (!Array.isArray(archive.contacts)) archive.contacts = [];
+        if (!Array.isArray(archive.history)) archive.history = [];
+      }
+      const onlyArchive = missing.length === 1 ? byId.get(missing[0]) : null;
+      for (const value of rows) {
+        const archive = byId.get(String(value.archiveId || "")) || onlyArchive;
+        if (!archive) continue;
+        if (value.contact) { archive.contacts.push(value.contact); loadedRows += 1; }
+        else if (value.attempt) { archive.history.push(value.attempt); loadedRows += 1; }
+      }
+      if (loadedRows !== rows.length) {
+        console.warn(`[BOOT] archive range rows sin destino code=${code} rows=${rows.length - loadedRows}`);
+      }
+      for (const id of missing) loaded.add(id);
+      this.reportArchiveDetailIds.set(code, loaded);
+      if (loaded.size < archives.length) this.reportArchivePartial.add(code);
+      else {
+        this.reportArchivePartial.delete(code);
+        this.reportArchiveLoaded.add(code);
+      }
+    })().finally(() => this.sessionEntityLoads.delete(loadKey));
+    this.sessionEntityLoads.set(loadKey, pending);
+    await pending;
+    return archives;
+  }
+
+  // Cabeceras de turno (id, fecha, etiqueta y horario) sin arrastrar los miles de
+  // intentos de cada turno: sirve para etiquetar los reportes históricos.
+  async loadShiftHeaders(code, session) {
+    if (!this.databaseConfigured || !this.sessionDataStorageEnabled || !session) return session;
+    if (this.shiftHistoryLoaded.has(code) || this.shiftHeadersLoaded.has(code)) return session;
+    const startedAt = Date.now();
+    await this.saveChain;
+    const [rows] = await runReportQuery(() => this.pool.query(
+      `SELECT entity_type,entity_id,position,row_data FROM vc_session_entities
+       WHERE session_code=? AND entity_type IN ('shift_history','shift_sessionHistory')
+       ORDER BY entity_type,position`, [code]));
+    if (!session.shiftManagement) session.shiftManagement = {};
+    const history = rows.filter(row => row.entity_type === "shift_history").map(row => parseJson(row.row_data));
+    if (history.length) session.shiftManagement.history = history;
+    const sessionHistory = rows.filter(row => row.entity_type === "shift_sessionHistory").map(row => parseJson(row.row_data));
+    if (sessionHistory.length) session.shiftManagement.sessionHistory = sessionHistory;
+    this.shiftHeadersLoaded.add(code);
+    console.info(`[BOOT] MySQL shift headers loaded code=${code} rows=${rows.length} (${Date.now() - startedAt} ms)`);
+    return session;
+  }
+
+  async loadCampaignData(code, session) {
+    return this.loadSessionEntities(code, session, ["campaign_contact", "campaign_attempt", "campaign_history"]);
+  }
+
+  async loadInterruptedCampaignContacts(code, session) {
+    const assignments = Object.values(session.campaign?.assignments || {});
+    const contactIds = [...new Set(assignments.map(item => String(item.contactId || "")).filter(Boolean))];
+    if (!contactIds.length || !this.databaseConfigured || !this.sessionDataStorageEnabled) return session;
+    const placeholders = contactIds.map(() => "?").join(",");
+    const startedAt = Date.now();
+    const [rows] = await this.pool.query(
+      `SELECT entity_type,entity_id,position,row_data FROM vc_session_entities
+       WHERE session_code=? AND ((entity_type='campaign_contact' AND entity_id IN (${placeholders}))
+       OR (entity_type='campaign_attempt' AND JSON_UNQUOTE(JSON_EXTRACT(row_data,'$.contactId')) IN (${placeholders})))`,
+      [code, ...contactIds, ...contactIds]);
+    for (const row of rows) this.cacheSessionEntity(JSON.stringify([code,row.entity_type,row.entity_id]),
+      JSON.stringify([Number(row.position),parseJson(row.row_data)]));
+    session.campaign = hydrateSessionData(session, rows).campaign;
+    console.info(`[BOOT] MySQL recuperación de llamadas code=${code} contacts=${contactIds.length} rows=${rows.length} (${Date.now() - startedAt} ms)`);
+    return session;
+  }
+
+  async loadShiftData(code, session) {
+    return this.loadSessionEntities(code, session, ["shift_pendingContacts", "shift_currentReport", "shift_closedContacts",
+      "shift_sessionHistory", "shift_history", "shift_report", ...(this.shiftDetailsStorageEnabled ? [] : ["shift_unfinished"])]);
   }
 
   async normalizeSessionData(sessionsMap) {
@@ -970,15 +1315,17 @@ this.env = env;
       const attempts = collectCallAttempts(session);
       if (attempts.length) session.hasCallHistory = true;
       callAttempts[code] = attempts;
-      const { dashboardSocketId, phoneSocketId, activePhoneSocketId, workerCursor, contactBook, ...rawData } = session;
+      const { dashboardSocketId, phoneSocketId, activePhoneSocketId, workerCursor, contactBook, hasContactBook, ...rawData } = session;
       let data = rawData;
       if (this.sessionDataStorageEnabled) {
         const historyRef = session.shiftManagement?.history || null;
-        const preserveShiftHistory = historyRef !== null && this.shiftHistorySourceRefs.get(code) === historyRef;
+        const preserveShiftHistory = !this.shiftHistoryLoaded.has(code) ||
+          (historyRef !== null && this.shiftHistorySourceRefs.get(code) === historyRef);
         const archives = Array.isArray(session.reportArchive) ? session.reportArchive : [];
         const lastArchive = archives.at(-1);
         const archiveSig = `${archives.length}:${lastArchive?.id || ""}:${lastArchive?.contacts?.length || 0}:${lastArchive?.history?.length || 0}`;
-        const preserveReportArchive = this.reportArchiveSignatures.get(code) === archiveSig;
+        const preserveReportArchive = !this.reportArchiveLoaded.has(code) || this.reportArchivePartial.has(code) ||
+          this.reportArchiveSignatures.get(code) === archiveSig;
         const split = splitSessionData(session, {
           preserveShiftHistory,
           preserveReportArchive,
@@ -1412,7 +1759,20 @@ this.env = env;
       }
       sessions = Object.fromEntries(completeSessions);
     }
-    for (const [code, book] of this.contactBookCache) {
+    if (this.contactBookStorageEnabled) {
+      const [metadataRows] = await this.pool.query("SELECT session_code,revision,book_data FROM vc_contact_book_meta");
+      const [contactRows] = await this.pool.query("SELECT session_code,contact_data FROM vc_contact_book_contacts ORDER BY session_code,position,contact_id");
+      const contacts = new Map();
+      for (const row of contactRows) {
+        if (!contacts.has(row.session_code)) contacts.set(row.session_code, []);
+        contacts.get(row.session_code).push(parseJson(row.contact_data));
+      }
+      for (const row of metadataRows) {
+        if (!sessions[row.session_code]) continue;
+        sessions[row.session_code].contactBook = { ...parseJson(row.book_data), contacts: contacts.get(row.session_code) || [] };
+        sessions[row.session_code].contactBookRevision = Number(row.revision || 0);
+      }
+    } else for (const [code, book] of this.contactBookCache) {
       if (sessions[code]) sessions[code].contactBook = book;
     }
     await this.atomicJson(file, payload || {

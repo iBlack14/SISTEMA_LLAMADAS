@@ -176,5 +176,5 @@ import { validateReportPeriod, reportPeriodLabel } from "./report-period.js";
     openButton.setAttribute("aria-expanded", "false");
     openButton.focus();
   };
-  if (window.location.pathname === "/reportes") openButton.click();
+  if (window.location.pathname === "/calendario") openButton.click();
 })();

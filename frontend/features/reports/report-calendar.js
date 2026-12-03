@@ -268,14 +268,29 @@ function countRangeDays(from, to) {
     return Math.round((end - start) / 86400000) + 1;
   }
 
+function setLoading(message = "Cargando reportes…") {
+    const hint = reportState.$("calendarRangeHint");
+    if (hint) {
+      hint.dataset.loading = "1";
+      hint.textContent = message;
+    }
+    const fab = reportState.$("reportRangeFab");
+    if (fab) fab.classList.add("is-loading");
+    const fabText = reportState.$("reportRangeFabText");
+    if (fabText) fabText.textContent = message;
+    const fabButton = reportState.$("reportRangeFabOpen");
+    if (fabButton) { fabButton.disabled = true; fabButton.textContent = "Cargando…"; }
+    const rangeButton = reportState.$("reportRangeOpen");
+    if (rangeButton) { rangeButton.disabled = true; rangeButton.textContent = "Cargando…"; }
+  }
+
 async function showRange() {
     if (!reportState.calendarRange.from || !reportState.calendarRange.to) return;
     const period = { ...reportState.calendarRange };
     if (period.from === period.to) {
       return showDay(period.from);
     }
-    const rangeOpenButton = reportState.$("reportRangeOpen");
-    if (rangeOpenButton) rangeOpenButton.disabled = true;
+    setLoading();
     try {
       const allReports = await reportActions.fetchReports("", period);
       reportState.reports = allReports;
@@ -299,6 +314,7 @@ async function showDay(date) {
   reportState.selectedDate = date;
   reportState.reportSearchTerm = "";
    reportState.visibleRubrosStart = 0;
+  setLoading("Cargando el día…");
 
   document.querySelectorAll(
     "#annualReport .report-days button"

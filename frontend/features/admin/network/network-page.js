@@ -73,7 +73,7 @@ function createOrb(number) {
   const el = document.createElement("button");
   el.type = "button";
   el.className = "indicator";
-  el.innerHTML = '<span class="indicator-dot" aria-hidden="true"></span><span class="orb-num"></span><span class="orb-device-id"></span><span class="orb-sub"></span><span class="orb-time-caption"></span><span class="orb-time"></span><span class="orb-connection"><span></span></span>';
+  el.innerHTML = '<span class="indicator-dot" aria-hidden="true"></span><span class="orb-num"></span><span class="orb-device-id"></span><span class="orb-sub"></span><span class="orb-list"></span><span class="orb-time-caption"></span><span class="orb-time"></span><span class="orb-connection"><span></span></span>';
   el.addEventListener("click", () => {
     const card = cards.get(number);
     if (!card) return;
@@ -131,13 +131,17 @@ function renderOrb(el, number, state, name, item, live) {
   const serverNow = Date.parse(snapshot.generatedAt) + Math.max(0, performance.now() - receivedAt);
   const status = equipmentStatus(item, live, serverNow);
   const timeText = status.seconds === null ? "—" : formatElapsed(status.seconds);
-  el.setAttribute("aria-label", `Equipo ${number}, ${name || ""}, ${status.label}. ${status.caption}: ${timeText}. ${status.connectionLabel}. Ver detalle.`);
+  const listName = item.call?.list || item.rubro || "";
+  const listText = listName ? `${item.call?.list ? "Llamando" : "Lista"}: ${listName}` : "Sin lista asignada";
+  el.setAttribute("aria-label", `Equipo ${number}, ${name || ""}, ${status.label}. ${listText}. ${status.caption}: ${timeText}. ${status.connectionLabel}. Ver detalle.`);
   el.querySelector(".orb-num").textContent = String(number).padStart(2, "0");
   const deviceIdEl = el.querySelector(".orb-device-id");
   deviceIdEl.textContent = item.deviceId ? `ID: ${shortDeviceId(item.deviceId)}` : "Sin ID";
   deviceIdEl.title = item.deviceId ? `ID corto del dispositivo: ${shortDeviceId(item.deviceId)}` : "Sin ID vinculado";
   deviceIdEl.hidden = !item.deviceId;
   el.querySelector(".orb-sub").textContent = status.label;
+  el.querySelector(".orb-list").textContent = listText;
+  el.querySelector(".orb-list").title = listText;
   el.querySelector(".orb-time-caption").textContent = status.caption;
   const connection = el.querySelector(".orb-connection");
   connection.dataset.connection = status.connection;

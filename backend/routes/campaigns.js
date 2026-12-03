@@ -48,7 +48,7 @@ runtime.app.post("/api/session/:code/campaign/start", async (req, res) => {
       const srcList = String(item?.listName || "").trim();
       const targetWorkerId = String(item?.targetWorkerId || "").trim();
       if (!srcCode || !srcList) continue;
-      const srcBook = runtime.sessions.get(srcCode)?.contactBook;
+      const srcBook = await services.ensureContactBook(srcCode);
       if (!srcBook?.contacts?.length) continue;
       for (const c of srcBook.contacts) {
         if ((c.list || "Principal") !== srcList) continue;
@@ -97,6 +97,7 @@ runtime.app.post("/api/session/:code/campaign/start", async (req, res) => {
   if (ensureCampaign(session).status === "running" || Object.keys(ensureCampaign(session).assignments || {}).length) {
     return res.status(409).json({ok:false,error:"Ya se inició una campaña mientras se consultaba el historial."});
   }
+  await runtime.persistence.loadReportArchive(code, session);
   services.archiveCurrentCampaign(session);
   syncPendingContacts(session, currentCampaign);
   startCampaign(session, contacts, {

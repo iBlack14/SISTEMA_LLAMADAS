@@ -5,7 +5,7 @@ import { registerReports } from "../../routes/reports.js";
 
 test("large admin and employee report responses are compressed before sending", async () => {
   const app = express();
-  const session = { ownerUserId: 1 };
+  const session = { ownerUserId: 1, reportArchive: [{ id: "r1", date: "2026-11-18", rubro: "Prueba" }] };
   const report = { rows: Array.from({ length: 1000 }, (_, index) => ({
     id: index, phone: `900${String(index).padStart(6, "0")}`, name: "Contacto de prueba"
   })) };
@@ -16,7 +16,13 @@ test("large admin and employee report responses are compressed before sending", 
       requireAdmin: (_req, _res, next) => next(),
       pool: { query: async () => [[{ id: 1, username: "admin" }]] }
     },
-    persistence: { status: () => ({ ok: true }) }
+    persistence: {
+      status: () => ({ ok: true }),
+      loadShiftHeaders: async () => session,
+      loadReportArchiveRange: async () => session.reportArchive,
+      loadReportArchive: async () => session.reportArchive,
+      loadCampaignData: async () => session
+    }
   };
   const services = { reportData: () => [report] };
   registerReports(runtime, services);

@@ -13,7 +13,8 @@ const accountArea = sidebar.querySelector(".viavox-account");
 const sidebarIconShapes = {
   calls: [["path", { d: "M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.2 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.35 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.28-1.27a2 2 0 0 1 2.1-.45c.9.35 1.84.58 2.8.7A2 2 0 0 1 22 16.92Z" }]],
   contacts: [["rect", { x: "4", y: "3", width: "16", height: "18", rx: "2" }], ["path", { d: "M8 8h8M8 12h8M8 16h5" }]],
-  reports: [["rect", { x: "3", y: "4", width: "18", height: "17", rx: "2" }], ["path", { d: "M16 2v4M8 2v4M3 9h18M8 13h2M14 13h2M8 17h2" }]],
+  calendar: [["rect", { x: "3", y: "4", width: "18", height: "17", rx: "2" }], ["path", { d: "M16 2v4M8 2v4M3 9h18M8 13h2M14 13h2M8 17h2" }]],
+  reports: [["path", { d: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" }], ["path", { d: "M8 8h8M8 12h3M8 16h8M15 11l2 1-2 1" }]],
   reservations: [["circle", { cx: "12", cy: "12", r: "9" }], ["path", { d: "M12 7v5l3 2M8 2 6 4M16 2l2 2" }]],
   blocked: [["circle", { cx: "12", cy: "12", r: "9" }], ["path", { d: "m5.6 5.6 12.8 12.8" }]],
   messages: [["path", { d: "M20 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-4 2 1.4-4A7.5 7.5 0 1 1 20 11.5Z" }], ["path", { d: "M8 11.5h.01M12 11.5h.01M16 11.5h.01" }]],
@@ -130,7 +131,7 @@ async function loadAdminWorkspace() {
     document.head.append(stylesheet);
     const networkLightStylesheet = document.createElement("link");
     networkLightStylesheet.rel = "stylesheet";
-    networkLightStylesheet.href = "/features/admin/network/network-light.css?v=20261127-width";
+    networkLightStylesheet.href = "/features/admin/network/network-light.css?v=20261202-solid";
     document.head.append(networkLightStylesheet);
     const voiceStylesheet = document.createElement("link");
     voiceStylesheet.rel = "stylesheet";
@@ -162,8 +163,8 @@ async function navigate(view, { history = true, scroll = true } = {}) {
   }
   if (!adminPaths[view]) await window.startOperationalDashboard?.();
   if (request !== viewRequest) return;
-  if (view === "reports") {
-    const reports = await import("../../features/reports/reports-page.js?v=20261124-voice-ui5");
+  if (view === "calendar") {
+    const reports = await import("../../features/reports/reports-page.js?v=20261202-fast");
     if (request !== viewRequest) return;
     reports.showCalendar?.();
   } else if (view === "messages") {
@@ -210,7 +211,7 @@ async function navigate(view, { history = true, scroll = true } = {}) {
     try {
       if (view === "network") {
         await ensureSocketLibrary();
-        if (!initNetwork) initNetwork = (await import("../../features/admin/network/network-page.js?v=20261127-network-two-rows")).initNetworkPage;
+        if (!initNetwork) initNetwork = (await import("../../features/admin/network/network-page.js?v=20261202-list-state")).initNetworkPage;
         await initNetwork?.();
       }
       if (view === "users") {

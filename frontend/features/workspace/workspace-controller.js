@@ -10,6 +10,25 @@ import { apiFetch as fetch, currentUser, bindAccountControls } from '../auth/aut
  */
 export function createWorkspaceController(dashboardState, dashboardActions) {
   let lastCampaignPanelSignature = "";
+  function connectContactBook() {
+    if (!dashboardState.sessionCode || !dashboardState.dashboardToken) return;
+    const bookCode = dashboardState.sessionCode;
+    const bookToken = dashboardState.dashboardToken;
+    Contacts.connectDatabase(bookCode, async (method, body) => {
+      const response = await fetch(`${API_BASE}/api/session/${encodeURIComponent(bookCode)}/contact-book`, {
+        method, headers: { "Content-Type": "application/json", "X-Dashboard-Token": bookToken },
+        ...(body ? { body: JSON.stringify(body) } : {})
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) {
+        const error = new Error(data.error || "No se pudo guardar la base en MySQL.");
+        error.status = response.status;
+        error.conflict = response.status === 409 || data.conflict === true;
+        throw error;
+      }
+      return data;
+    });
+  }
   function saveSessionCode(code, token = dashboardState.dashboardToken) {
     const normalized = String(code || "").trim().toUpperCase();
     if (!normalized) return;
@@ -67,24 +86,6 @@ export function createWorkspaceController(dashboardState, dashboardActions) {
   }
 
   function updateSessionUi(st = {}) {
-    if (dashboardState.sessionCode && dashboardState.dashboardToken) {
-      const bookCode = dashboardState.sessionCode;
-      const bookToken = dashboardState.dashboardToken;
-      Contacts.connectDatabase(bookCode, async (method, body) => {
-        const response = await fetch(`${API_BASE}/api/session/${encodeURIComponent(bookCode)}/contact-book`, {
-          method, headers: { "Content-Type": "application/json", "X-Dashboard-Token": bookToken },
-          ...(body ? { body: JSON.stringify(body) } : {})
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data.ok) {
-          const error = new Error(data.error || "No se pudo guardar la base en MySQL.");
-          error.status = response.status;
-          error.conflict = response.status === 409 || data.conflict === true;
-          throw error;
-        }
-        return data;
-      }).catch(() => { });
-    }
     dashboardState.latestSessionState = st || {};
     const storageStatus = document.getElementById("storageStatus");
     if (storageStatus) {
@@ -151,5 +152,5 @@ export function createWorkspaceController(dashboardState, dashboardActions) {
       setStatus("Conectando con tu espacio de trabajo...");
     }
   }
-  return { saveSessionCode, getSavedSessionCode, getSavedDashboardToken, restoreSavedSession, requestAutomaticSession, updatePairingHint, updateSessionUi };
+  return { saveSessionCode, getSavedSessionCode, getSavedDashboardToken, restoreSavedSession, requestAutomaticSession, updatePairingHint, updateSessionUi, connectContactBook };
 }
