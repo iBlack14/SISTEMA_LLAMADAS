@@ -11,12 +11,12 @@ function renderTabs() {
   const container = refs.contactsTabsEl;
   if (!container) return;
 
-  const lists = [...new Set([...(Contacts.lists || []), ...Contacts.contacts.map(contact => contact.list || "Principal")])];
+  const lists = Contacts.lists;
   const listSearch = String(document.getElementById("contactsListSearch")?.value || "").trim().toLocaleLowerCase();
   const listCount = document.getElementById("contactsListCount");
   if (listCount) listCount.textContent = `${lists.length} ${lists.length === 1 ? "lista" : "listas"}`;
   container.innerHTML = lists.filter(list => !listSearch || list.toLocaleLowerCase().includes(listSearch)).map(list => {
-    const count = Contacts.contacts.filter(contact => (contact.list || "Principal") === list).length;
+    const count = Contacts.totals[list] || 0;
     return `
     <div class="tab-item ${Contacts.activeList === list ? "active" : ""}" data-name="${dashboardActions.escHtml(list)}">
       <button type="button" class="contact-list-name" aria-pressed="${Contacts.activeList === list}" title="${dashboardActions.escHtml(list)}"><span class="contacts-folder-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6.5h7l2 2H21v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 9h18"/></svg></span><span class="contacts-list-label"><strong>${dashboardActions.escHtml(list)}</strong><small>${count.toLocaleString("es-PE")} ${count === 1 ? "contacto" : "contactos"}</small></span></button>
@@ -32,7 +32,7 @@ function renderTabs() {
       e.stopPropagation();
       const name = del.dataset.list;
       if (await dashboardActions.requestConfirmation({ title: "Eliminar lista", message: `¿Eliminar la lista "${name}" y todos sus contactos?`, confirmLabel: "Eliminar" })) {
-        Contacts.deleteList(name);
+        await Contacts.deleteList(name);
         renderTabs();
         dashboardActions.renderContacts();
         dashboardActions.renderCampaignPanel();
@@ -43,8 +43,8 @@ function renderTabs() {
 
     if (tab) {
       const name = tab.dataset.name;
-      Contacts.setActiveList(name);
       dashboardState.currentPage = 1;
+      await Contacts.setActiveList(name);
       renderTabs();
       dashboardActions.renderContacts();
       dashboardActions.renderCampaignPanel();
@@ -65,13 +65,13 @@ function openEditModal(contact) {
     refs.editPhoneInput.value = contact.phone || "";
     refs.editNoteInput.value = contact.note || "";
 
-    refs.editSaveBtn.onclick = () => {
+    refs.editSaveBtn.onclick = async () => {
         const newData = {
             name: refs.editNameInput.value.trim(),
             phone: refs.editPhoneInput.value.trim(),
             note: refs.editNoteInput.value.trim()
         };
-        if (Contacts.updateContact(contact.id, newData)) {
+        if (await Contacts.updateContact(contact.id, newData)) {
             refs.editModalEl.style.display = "none";
             dashboardActions.renderContacts();
             setStatus("Contacto actualizado.", true);

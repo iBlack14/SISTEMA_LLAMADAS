@@ -42,6 +42,13 @@ runtime.app.post("/api/session/:code/campaign/start", async (req, res) => {
   const code = String(req.params.code || "").toUpperCase().trim();
   let contacts = Array.isArray(req.body?.contacts) ? req.body.contacts : [];
   const sourceLists = Array.isArray(req.body?.sourceLists) ? req.body.sourceLists : [];
+  if (req.body?.localBook === true) {
+    const book = await services.ensureContactBook(code);
+    const workers = new Map((req.body.listWorkers || []).map(item => [item.list, item.workerId]));
+    contacts = (book?.contacts || []).filter(c => /^\d{9}$/.test(phoneKey(c.phone)) &&
+      !["completed","failed","awaiting_callback"].includes(c.campaignStatus) && c.technicalResult !== "no_contactado")
+      .map(c => ({...c, phone:phoneKey(c.phone), targetWorkerId:workers.get(c.list) || ""}));
+  }
   if (!contacts.length && sourceLists.length && req.user?.role === "ADMINISTRADOR") {
     for (const item of sourceLists) {
       const srcCode = String(item?.sessionCode || "").trim();

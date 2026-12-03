@@ -126,19 +126,8 @@ async function startIndependentWorker(workerId) {
     if (data) setStatus(data.dispatched ? "Llamada independiente iniciada." : "Este teléfono no tiene contactos pendientes.", true);
     return;
   }
-  const contacts = Contacts.contacts.filter((contact) =>
-    (contact.list || "Principal") === assignment.listName
-    && dashboardActions.normalizeValidPeruPhone(contact.phone)
-    && !["completed", "failed", "awaiting_callback"].includes(String(contact.campaignStatus || ""))
-    && contact.technicalResult !== "no_contactado"
-  ).map((contact) => ({
-    id: contact.id, name: contact.name,
-    phone: dashboardActions.normalizeValidPeruPhone(contact.phone),
-    note: contact.note || "", list: assignment.listName
-  }));
   const data = await dashboardActions.postCampaignAction(`/workers/${encodeURIComponent(workerId)}/start-independent`, {
-    listName: assignment.listName,
-    contacts
+    listName: assignment.listName
   });
   if (data) setStatus(data.dispatched ? "Llamada independiente iniciada." : "Este teléfono no tiene contactos pendientes.", true);
 }
@@ -177,14 +166,11 @@ async function skipWorkerList(slotId, workerId, currentList) {
   if (!slotId || !workerId || !currentList) return;
   const assignments = getPairingListAssignments();
   const usedLists = new Set(assignments.map((item) => item.listName));
+  if (!Contacts.pendingByList) await Contacts.readOperations({team:"all",category:"pending",offset:0});
   const nextList = Contacts.lists.find((listName) =>
     listName !== currentList
     && !usedLists.has(listName)
-    && Contacts.contacts.some((contact) =>
-      (contact.list || "Principal") === listName
-      && dashboardActions.normalizeValidPeruPhone(contact.phone)
-      && !["completed", "failed", "awaiting_callback"].includes(String(contact.campaignStatus || ""))
-    )
+    && Contacts.pendingByList[listName] > 0
   ) || "";
   if (!nextList) {
     setStatus("No hay otra lista libre con contactos pendientes.", true);
@@ -210,7 +196,7 @@ async function skipWorkerList(slotId, workerId, currentList) {
 }
 
 function getPairingListAssignments() {
-  const contactLists = new Set(Contacts.contacts.map(contact => contact.list || "Principal"));
+  const contactLists = new Set(Object.keys(Contacts.totals));
   const adminRemoteKeys = (Array.isArray(dashboardState.adminCallableLists) ? dashboardState.adminCallableLists : [])
     .filter(item => item.sessionCode !== dashboardState.sessionCode)
     .map(item => item.key);
@@ -282,7 +268,7 @@ async function callContactFromAssignedList(contactId, listName, sourceContact = 
     setStatus(`La lista "${listName || "Principal"}" no tiene un equipo vinculado.`, true);
     return;
   }
-  const contact = Contacts.contacts.find((item) => item.id === contactId) || sourceContact;
+  const contact = sourceContact || Contacts.visibleItems.find((item) => item.id === contactId);
   if (!contact) return;
   const restriction = dashboardActions.contactAnnualBlock(contact);
   const manualRetry = Boolean(restriction && restriction !== "blocked" && restriction !== "permanent");

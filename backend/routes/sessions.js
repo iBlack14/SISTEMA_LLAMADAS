@@ -1,4 +1,6 @@
 import { nanoid } from "nanoid";
+import { editBook } from "../services/contacts/edit-book.js";
+import { operationsPage } from "../services/contacts/operations-page.js";
 import { normalizeBook, withProgress, uncalledContacts, excludeCalledPending, excludeBlockedPending, annualPhoneBlocks, phoneKey } from "../services/campaigns/contact-book.js";
 import { collectUsedBaseFingerprints, mergeImportedContactBatches } from "../services/contacts/import-contact-book.js";
 import {
@@ -72,6 +74,11 @@ runtime.app.post("/api/session/:code/message-contacts/update", async (req, res) 
     res.status(error.status || 503).json({ok:false,error:error.status ? error.message : "No se pudo guardar el contacto."});
   }
 });
+function sendContactBook(req, res, startedAt, payload) {
+  const json = JSON.stringify({ok:true,...payload});
+  console.info(`[CONTACT_BOOK] GET path=${req.route.path} revision=${payload.revision} items=${payload.items?.length || 0} jsonBytes=${Buffer.byteLength(json)} totalMs=${Date.now()-startedAt} userId=${req.user.id}`);
+  res.type("application/json").send(json);
+}
 runtime.app.get("/api/session/:code/contact-book", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const startedAt = Date.now();
@@ -79,25 +86,12 @@ runtime.app.get("/api/session/:code/contact-book", async (req, res) => {
   const session = runtime.sessions.get(code);
   if (!session) return res.status(404).json({ok:false,error:"Sesión no encontrada"});
   try {
-    if (!session.contactBook && session.hasContactBook) {
-      session.contactBook = await runtime.persistence.loadContactBook(code);
-      if (session.contactBook) {
-        services.emitState(code);
-        runtime.network.notifyChanged();
-      }
-    }
-    const progress = await runtime.persistence.getContactProgress(code);
-    const book = session.contactBook ? withProgress(session.contactBook, progress, services.annualBlocks()) : null;
-    const totalMs = Date.now() - startedAt;
-    const source = runtime.persistence.contactBookStorageEnabled ? "normalized-mysql" : "sessions.data";
-    const attempts = [...progress.values()].reduce((total, row) => total + row.count, 0);
-    const json = JSON.stringify({ok:true,revision:session.contactBookRevision || 0, book});
-    console.info(`[CONTACT_BOOK] GET session=${code.slice(-2)} source=${source} revision=${session.contactBookRevision || 0} lists=${session.contactBook?.lists?.length || 0} contacts=${session.contactBook?.contacts?.length || 0} attempts=${attempts} totalMs=${totalMs} jsonBytes=${Buffer.byteLength(json, "utf8")} userId=${req.user.id}`);
-    res.type("application/json").send(json);
+    sendContactBook(req, res, startedAt, await runtime.persistence.getContactBookSummary(code, session));
   } catch { res.status(503).json({ok:false,error:"No se pudo cargar la base desde MySQL."}); }
 });
 
 runtime.app.get("/api/session/:code/contact-book/contacts", async (req, res) => {
+  const startedAt = Date.now();
   res.setHeader("Cache-Control", "no-store");
   const session = req.dashboardSession;
   const code = String(req.params.code).toUpperCase().trim();
@@ -129,42 +123,68 @@ runtime.app.get("/api/session/:code/contact-book/contacts", async (req, res) => 
     const phones = new Set(contacts.map(contact => phoneKey(contact.phone)));
     const progress = await runtime.persistence.getContactProgress(code, phones);
     const blocks = phones.size ? services.annualBlocks(phones) : new Map();
+    const manualBlocks = new Set(services.globalBlockedNumbers().map(row => phoneKey(row.phone)));
     const { contacts: items } = withProgress({contacts, calledCounts:{}, callDurations:{}, contactRowStatus:{}}, progress, blocks);
     const last = rows.at(-1);
     const nextCursor = hasMore ? Buffer.from(JSON.stringify({position:last.position,id:last.id})).toString("base64url") : null;
-    res.json({ok:true, revision, items, total, nextCursor});
+    for (const item of items) {
+      item.manualBlocked = manualBlocks.has(phoneKey(item.phone));
+      const state = progress.get(phoneKey(item.phone));
+      if (state) { item.duration = state.duration; item.rowStatus = state.result; }
+    }
+    sendContactBook(req, res, startedAt, {revision, items, total, nextCursor});
   } catch {
     res.status(503).json({ok:false,error:"No se pudo consultar la página de contactos."});
   }
 });
 
-runtime.app.put("/api/session/:code/contact-book", async (req, res) => {
+runtime.app.get("/api/session/:code/contact-book/operations", async (req,res) => {
+  const {team="all",category="pending",q="",offset="0"} = req.query;
+  if (typeof team !== "string" || typeof q !== "string" || !["active","pending","finished"].includes(category) ||
+      !/^\d+$/.test(offset) || !Number.isSafeInteger(Number(offset))) return res.status(400).json({ok:false,error:"Filtro inválido."});
+  try {
+    const page = await operationsPage(runtime,services,req.params.code.toUpperCase().trim(),req.dashboardSession,
+      {team,category,q:q.toLowerCase().trim(),offset:Number(offset)});
+    res.json({ok:true,...page});
+  } catch { res.status(503).json({ok:false,error:"No se pudieron cargar las listas asignadas."}); }
+});
+
+runtime.app.patch("/api/session/:code/contact-book", async (req, res) => {
   const code = String(req.params.code).toUpperCase().trim();
   const session = runtime.sessions.get(code);
   if (!session) return res.status(404).json({ok:false,error:"Sesión no encontrada"});
-  let book;
-  try { book = normalizeBook(req.body?.book); }
-  catch (error) { return res.status(400).json({ok:false,error:error.message}); }
   try {
-    const previousContacts = session.contactBook?.contacts?.length || 0;
-    const previousLists = session.contactBook?.lists?.length || 0;
     const revision = await runtime.historyGate.serialize(code, async () => {
       if (Number(req.body?.revision) !== Number(session.contactBookRevision || 0)) {
         throw Object.assign(new Error("La base cambió. Recarga antes de editar."),{conflict:true});
       }
+      if (runtime.persistence.databaseConfigured && runtime.persistence.contactBookStorageEnabled) {
+        return runtime.persistence.editStoredContactBook(code,session,req.body);
+      }
+      const previous = session.contactBook || (session.hasContactBook && await runtime.persistence.loadContactBook(code));
+      if (session.hasContactBook && !previous) throw new Error("Libreta no disponible.");
+      const book = editBook(previous, req.body || {});
+      const oldRevision = session.contactBookRevision || 0;
+      const hadBook = session.hasContactBook;
       session.contactBook = book;
       session.hasContactBook = true;
       session.contactBookRevision = Number(session.contactBookRevision || 0) + 1;
       session.updatedAt = Date.now();
       runtime.persistence.markContactBookDirty(code);
-      await runtime.persistence.save(runtime.sessions, [code]);
-      console.info(`[CONTACT_BOOK] PUT session=${code.slice(-2)} revision=${session.contactBookRevision} contacts=${previousContacts}->${book.contacts.length} lists=${previousLists}->${book.lists.length} persisted=mysql`);
+      try { await runtime.persistence.save(runtime.sessions, [code]); }
+      catch (error) {
+        session.contactBook = previous || null;
+        session.contactBookRevision = oldRevision;
+        session.hasContactBook = hadBook;
+        runtime.persistence.markContactBookDirty(code);
+        throw error;
+      }
       return session.contactBookRevision;
     });
     if (runtime.io) runtime.io.to(code).emit("contact-book:changed", { revision });
     res.json({ok:true,revision});
   } catch (error) {
-    res.status(error.conflict ? 409 : 503).json({ok:false,error:error.conflict ? error.message : "No se confirmó el guardado en MySQL. Recarga antes de continuar."});
+    res.status(error.conflict ? 409 : error.status || 503).json({ok:false,error:error.conflict || error.status ? error.message : "No se confirmó el guardado en MySQL. Recarga antes de continuar."});
   }
 });
 
@@ -177,10 +197,11 @@ runtime.app.post("/api/session/:code/contact-book/import", async (req, res) => {
     return res.status(400).json({ok:false,error:"Selecciona una o más bases válidas."});
   }
   try {
-    if (!session.contactBook && session.hasContactBook) {
-      session.contactBook = await runtime.persistence.loadContactBook(code);
-    }
     const result = await runtime.historyGate.serialize(code, async () => {
+      if (!session.contactBook && session.hasContactBook) {
+        session.contactBook = await runtime.persistence.loadContactBook(code);
+        if (!session.contactBook) throw new Error("Libreta no disponible.");
+      }
       // Imports are additive: merge the submitted batches into the latest
       // in-memory book while serialized, rather than rejecting a stale client
       // revision and leaving the user's list empty.

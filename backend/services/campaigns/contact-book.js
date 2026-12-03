@@ -23,6 +23,7 @@ export function normalizeBook(input = {}) {
     const createdAt = item.createdAt || item.created_at;
     const validCreatedAt = createdAt && Number.isFinite(new Date(createdAt).getTime());
     return [{ id, phone, list, name:String(item.name || "Contacto"), note:String(item.note || ""),
+      ...(item.company ? {company:String(item.company)} : {}),
       ...(validCreatedAt ? { createdAt: new Date(createdAt).toISOString() } : {}) }];
   });
   const object = value => value && typeof value === "object" && !Array.isArray(value) ? value : {};

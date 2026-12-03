@@ -12,8 +12,7 @@ export function createCallController(dashboardState, dashboardActions) {
 function startDialForContact(c) {
   if (["dialing", "ringing", "in_call"].includes(dashboardState.currentState)) return;
   dashboardState.currentCallingContactId = c.id;
-  Contacts.calledCounts[c.id] = (Contacts.calledCounts[c.id] || 0) + 1;
-  Contacts.saveCalledCounts();
+  Contacts.recordDial(c.id);
   dashboardActions.renderContacts();
   openCallWindow(c.phone, { contactName: c.name, note: c.note });
   emitCallActionWithAck("dial", { phoneNumber: c.phone, contactName: c.name, contactId: c.id });
@@ -159,8 +158,7 @@ function applyState(state, lastNum, opts = {}) {
 
         if (state === "ended" && dashboardState.lastCallDuration > 0) {
             if (dashboardState.currentCallingContactId) {
-                Contacts.callDurations[dashboardState.currentCallingContactId] = (Contacts.callDurations[dashboardState.currentCallingContactId] || 0) + dashboardState.lastCallDuration;
-                Contacts.saveCallDurations();
+                Contacts.recordDuration(dashboardState.currentCallingContactId, dashboardState.lastCallDuration);
             }
 
             // Add to history

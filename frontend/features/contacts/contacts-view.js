@@ -7,7 +7,7 @@ import * as Contacts from './contacts-repository.js';
  * Se construye una vez por dashboard.
  */
 export function createContactsView(dashboardState, dashboardActions) {
-function addManualContact() {
+async function addManualContact() {
   const name = String(refs.cNameIn?.value || "").trim();
   const phone = dashboardActions.normalizeImportedPhone(refs.cPhoneIn?.value || "");
   const note = String(refs.cNoteIn?.value || "").trim();
@@ -17,7 +17,7 @@ function addManualContact() {
     return;
   }
 
-  const added = Contacts.addContact({ id: dashboardActions.makeId(), name, phone, note }, Contacts.activeList);
+  const added = await Contacts.addContact({ id: dashboardActions.makeId(), name, phone, note }, Contacts.activeList);
   if (!added) {
     setStatus("El telefono no es valido o ya existe en esta lista.", true);
     return;
@@ -38,7 +38,7 @@ function openAddContactModal() {
   refs.addNameInput.focus();
 }
 
-function saveModalContact() {
+async function saveModalContact() {
   const name = String(refs.addNameInput?.value || "").trim();
   const phone = dashboardActions.normalizeImportedPhone(refs.addPhoneInput?.value || "");
   const note = String(refs.addNoteInput?.value || "").trim();
@@ -46,7 +46,7 @@ function saveModalContact() {
     setStatus("Completa nombre y telefono.", true);
     return;
   }
-  const added = Contacts.addContact({ id: dashboardActions.makeId(), name, phone, note }, Contacts.activeList);
+  const added = await Contacts.addContact({ id: dashboardActions.makeId(), name, phone, note }, Contacts.activeList);
   if (!added) {
     setStatus("El telefono no es valido o ya existe en esta lista.", true);
     return;
@@ -59,7 +59,23 @@ function saveModalContact() {
 
 let _contactsRenderDirty = false;
 let _contactsPanelListenerBound = false;
-function renderContacts() {
+let searchTimer, controller, requestKey, filterKey, pageData;
+let cursors = [null];
+function searchContacts() {
+  clearTimeout(searchTimer);
+  controller?.abort();
+  requestKey = null;
+  pageData = null;
+  dashboardState.currentPage = 1;
+  showLoading();
+  searchTimer = setTimeout(() => { searchTimer = null; renderContacts(); }, 300);
+}
+function showLoading() {
+  Contacts.setVisibleItems([]);
+  refs.cBodyEl.innerHTML = '<tr><td colspan="4" role="status">Cargando contactos…</td></tr>';
+  refs.contactsPaginationEl.style.display = "none";
+}
+async function renderContacts() {
   const contactsView = document.getElementById("contactsContent");
   if (!_contactsPanelListenerBound) {
     _contactsPanelListenerBound = true;
@@ -77,25 +93,52 @@ function renderContacts() {
   _contactsRenderDirty = false;
   updateCalledContactsCounter();
   const cBodyEl = refs.cBodyEl;
+  if (searchTimer || !Contacts.isDatabaseReady()) { showLoading(); return; }
+  const query = document.getElementById("filterInput")?.value.trim() || "";
+  const filter = JSON.stringify([Contacts.activeList,query]);
+  if (filter !== filterKey) {
+    cursors = [null]; dashboardState.currentPage = 1; filterKey = filter;
+  }
+  const page = Math.min(dashboardState.currentPage,cursors.length);
+  dashboardState.currentPage = page;
+  const key = JSON.stringify([Contacts.generation,filter,page]);
+  if (key !== requestKey) {
+    controller?.abort();
+    const request = new AbortController();
+    controller = request;
+    requestKey = key;
+    pageData = null;
+    showLoading();
+    try {
+      const data = await Contacts.readPage({list:Contacts.activeList,q:query,limit:dashboardState.PAGE_SIZE,cursor:cursors[page-1],signal:request.signal});
+      if (request.signal.aborted || !Contacts.isDatabaseReady() || key !== requestKey) return;
+      if (!data.items.length && page > 1) {
+        dashboardState.currentPage = page - 1;
+        return renderContacts();
+      }
+      cursors.length = page;
+      if (data.nextCursor) cursors.push(data.nextCursor);
+      pageData = data;
+      Contacts.setVisibleItems(data.items);
+    } catch (error) {
+      if (!request.signal.aborted) {
+        cBodyEl.innerHTML = '<tr><td colspan="4">No se pudieron cargar los contactos.</td></tr>';
+        requestKey = null;
+      }
+      return;
+    }
+  }
+  if (!pageData) return;
   cBodyEl.innerHTML = "";
-
-  // Filter by active list
-  const allContacts = Contacts.contacts;
-  const query = String(document.getElementById("filterInput")?.value || "").trim().toLocaleLowerCase();
-  const contacts = allContacts.filter(c => {
-    if (c.list !== Contacts.activeList) return false;
-    if (!query) return true;
-    return `${c.company || c.name || ""} ${c.phone || ""}`.toLocaleLowerCase().includes(query);
-  });
-  const allInList = allContacts.filter(c => c.list === Contacts.activeList).length;
+  const {items:pageRows,total} = pageData;
+  const allInList = Contacts.totals[Contacts.activeList] || 0;
   const activeTitle = document.getElementById("contactsActiveListTitle");
   const activeCount = document.getElementById("contactsActiveListCount");
   if (activeTitle) activeTitle.textContent = Contacts.activeList || "Mis contactos";
   if (activeCount) activeCount.textContent = `${allInList.toLocaleString("es-PE")} ${allInList === 1 ? "contacto" : "contactos"}`;
-  const totalPages = Math.max(1, Math.ceil(contacts.length / dashboardState.PAGE_SIZE));
-  if (dashboardState.currentPage > totalPages) dashboardState.currentPage = totalPages;
+  const totalPages = Math.max(1, Math.ceil(total / dashboardState.PAGE_SIZE));
 
-  if (!contacts.length) {
+  if (!pageRows.length) {
     cBodyEl.innerHTML = `<tr><td colspan="4" class="contacts-empty-state">${query ? "No hay contactos que coincidan con la búsqueda." : "Sin contactos en esta lista. Sube un archivo CSV o Excel para empezar."}</td></tr>`;
     refs.contactsPaginationEl.style.display = "none";
     renderReminderFloat();
@@ -103,7 +146,6 @@ function renderContacts() {
   }
 
   const startIndex = (dashboardState.currentPage - 1) * dashboardState.PAGE_SIZE;
-  const pageRows = contacts.slice(startIndex, startIndex + dashboardState.PAGE_SIZE);
   const activeContactIds = new Set(Object.values(dashboardState.campaignState?.assignments || {})
     .map(assignment => String(assignment.contactId || "")));
 
@@ -126,9 +168,9 @@ function renderContacts() {
   const fragment = document.createDocumentFragment();
   for (const c of pageRows) {
     const tr = document.createElement("tr");
-    const callCount = Number(Contacts.calledCounts[c.id] || 0);
-    const rowStatus = String(Contacts.contactRowStatus[c.id] || "").toLowerCase();
-    const duration = Number(Contacts.callDurations[c.id] || 0);
+    const callCount = Number(c.attempts || 0);
+    const rowStatus = String(c.rowStatus || "").toLowerCase();
+    const duration = Number(c.duration || 0);
     const isThisActiveCall = (dashboardState.currentState === "in_call" || dashboardState.currentState === "ringing" || dashboardState.currentState === "dialing") && dashboardActions.normalizePhone(dashboardState.callCtx?.phone) === dashboardActions.normalizePhone(c.phone);
 
     if (callCount > 0) tr.classList.add("contact-row-called");
@@ -151,16 +193,16 @@ function renderContacts() {
   }
   cBodyEl.appendChild(fragment);
 
-  refs.contactsPaginationEl.style.display = contacts.length ? "flex" : "none";
-  refs.pageInfoEl.textContent = `Mostrando ${startIndex + 1}–${Math.min(startIndex + pageRows.length, contacts.length)} de ${contacts.length.toLocaleString("es-PE")} · Página ${dashboardState.currentPage} de ${totalPages}`;
+  refs.contactsPaginationEl.style.display = "flex";
+  refs.pageInfoEl.textContent = `Mostrando ${startIndex + 1}–${startIndex + pageRows.length} de ${total.toLocaleString("es-PE")} · Página ${page} de ${totalPages}`;
   refs.prevPageBtn.disabled = dashboardState.currentPage <= 1;
-  refs.nextPageBtn.disabled = dashboardState.currentPage >= totalPages;
+  refs.nextPageBtn.disabled = !pageData.nextCursor;
   renderReminderFloat();
 }
 
 function updateCalledContactsCounter() {
   if (!refs.calledContactsValueEl) return;
-  const count = Contacts.contacts.reduce((acc, c) => acc + (Number(Contacts.calledCounts[c.id] || 0) > 0 ? 1 : 0), 0);
+  const count = Contacts.calledContacts();
   refs.calledContactsValueEl.textContent = String(count);
 }
 
@@ -168,15 +210,11 @@ function renderReminderFloat() {
     if (!refs.reminderFloatContainer) return;
     refs.reminderFloatContainer.innerHTML = "";
 
-    const now = Date.now();
-    const reminders = Contacts.contacts.filter(c => {
-        if (!c.note || Contacts.dismissedReminderIds[c.id]) return false;
-        return c.note.toLowerCase().includes("llamar") || c.note.toLowerCase().includes("callback");
-    });
+    const reminders = Contacts.reminders;
 
     if (!reminders.length) return;
 
-    reminders.slice(0, 3).forEach(c => {
+    reminders.forEach(c => {
         const div = document.createElement("div");
         div.className = "reminder-float-item";
         div.innerHTML = `
@@ -192,5 +230,5 @@ function renderReminderFloat() {
         refs.reminderFloatContainer.appendChild(div);
     });
 }
-return { addManualContact, openAddContactModal, saveModalContact, renderContacts, updateCalledContactsCounter, renderReminderFloat };
+return { addManualContact, openAddContactModal, saveModalContact, renderContacts, searchContacts, updateCalledContactsCounter, renderReminderFloat };
 }

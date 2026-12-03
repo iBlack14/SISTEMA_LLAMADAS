@@ -182,14 +182,15 @@ runtime.app.post("/api/session/:code/workers/:workerId/start-independent", async
         }));
     }
   }
-  if (!submittedContacts.length && session.hasContactBook && !session.contactBook) {
+  if (session.hasContactBook && !session.contactBook) {
     session.contactBook = await services.ensureContactBook(code);
   }
   if (!submittedContacts.length && session.contactBook?.contacts?.length) {
     const slot = (session.pairingSlots || []).find((s) => s.deviceId === workerId);
     const assignedList = session.contactBook?.preferences?.pairingListAssignments?.[slot?.id] || "";
     if (assignedList) {
-      submittedContacts = session.contactBook.contacts.filter((c) => (c.list || "Principal") === assignedList);
+      submittedContacts = session.contactBook.contacts.filter((c) => (c.list || "Principal") === assignedList &&
+        /^\d{9}$/.test(phoneKey(c.phone)) && !["completed","failed","awaiting_callback"].includes(c.campaignStatus) && c.technicalResult !== "no_contactado");
     }
   }
   const pairingSlot = (session.pairingSlots || []).find((slot) => String(slot.deviceId || "") === workerId);

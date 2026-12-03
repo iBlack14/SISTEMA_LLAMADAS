@@ -102,7 +102,7 @@ function bindEvents() {
     if (!btn) return;
     const action = btn.dataset.action;
     const id = btn.dataset.id;
-    const contact = Contacts.contacts.find(c => c.id === id);
+    const contact = Contacts.visibleItems.find(c => c.id === id);
     if (!contact) return;
 
     if (action === "dial") dashboardActions.startDialForContact(contact);
@@ -124,7 +124,7 @@ function bindEvents() {
     }
     if (action === "delete") {
       if (await dashboardActions.requestConfirmation({ title: "Eliminar contacto", message: `¿Eliminar a ${contact.name}?`, confirmLabel: "Eliminar" })) {
-        Contacts.deleteContact(id);
+        await Contacts.deleteContact(id);
         dashboardActions.renderContacts();
       }
     }
@@ -144,7 +144,7 @@ function bindEvents() {
   if (refs.addPhoneInput) refs.addPhoneInput.onkeydown = (event) => { if (event.key === "Enter") dashboardActions.saveModalContact(); };
   if (refs.importFileEl) refs.importFileEl.onchange = (e) => dashboardActions.handleImportFiles(e.target.files);
   const contactSearch = document.getElementById("filterInput");
-  if (contactSearch) contactSearch.addEventListener("input", () => { dashboardState.currentPage = 1; dashboardActions.renderContacts(); });
+  if (contactSearch) contactSearch.addEventListener("input", dashboardActions.searchContacts);
   const listSearch = document.getElementById("contactsListSearch");
   if (listSearch) listSearch.addEventListener("input", () => dashboardActions.renderTabs());
   const importToggle = document.getElementById("contactsImportToggle");
@@ -188,11 +188,11 @@ function bindEvents() {
   if (refs.pendingTurnBodyEl) refs.pendingTurnBodyEl.onclick = async (event) => {
     const button = event.target.closest("button[data-action]");
     if (!button || button.disabled) return;
-    const contact = Contacts.contacts.find((item) => item.id === button.dataset.id);
+    const contact = dashboardActions.loadTurnPendingContacts().find(item => item.id === button.dataset.id);
     if (!contact) return;
     if (button.dataset.action === "call-direct") {
       button.disabled = true;
-      try { await dashboardActions.callContactFromAssignedList(contact.id, contact.list || "Principal"); }
+      try { await dashboardActions.callContactFromAssignedList(contact.id, contact.list || "Principal", contact); }
       finally { button.disabled = false; }
     } else if (button.dataset.action === "whatsapp-direct") {
       const phone = dashboardActions.normalizeValidPeruPhone(contact.phone);
@@ -206,7 +206,7 @@ function bindEvents() {
   if (refs.assignedListsPanelEl) refs.assignedListsPanelEl.onclick = async (event) => {
     const contactButton = event.target.closest("button[data-action]");
     if (contactButton && !contactButton.disabled) {
-      const contact = Contacts.contacts.find((item) => item.id === contactButton.dataset.id);
+      const contact = dashboardState.campaignState?.contacts?.find(item => item.id === contactButton.dataset.id);
       if (!contact) return;
       if (contactButton.dataset.action === "call-direct") {
         contactButton.disabled = true;

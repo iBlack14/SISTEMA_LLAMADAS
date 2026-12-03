@@ -35,7 +35,7 @@ let reportListFilter = "";
 let reportWorkerFilter = "";
 let reportResultFilter = "";
 const pendingCommandTimeouts = new Map();
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 50;
 const {
   session: DASHBOARD_SESSION_KEY,
   tokenPrefix: DASHBOARD_TOKEN_PREFIX,

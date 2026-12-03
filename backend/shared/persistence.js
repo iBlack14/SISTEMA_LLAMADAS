@@ -6,6 +6,7 @@ import mysql from "mysql2/promise";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { collectCallAttempts, mergeAttempt, HISTORY_SCHEMA, writeCallAttempts } from "../services/calls/call-history.js";
 import { phoneKey } from "../services/campaigns/contact-book.js";
+import { editBook } from "../services/contacts/edit-book.js";
 
 const parseJson = value => typeof value === "string" ? JSON.parse(value) : value;
 const keyOf = (code, row) => JSON.stringify([code, row.attemptId]);
@@ -657,6 +658,121 @@ this.env = env;
     }
   }
 
+  async editStoredContactBook(code, session, operation) {
+    await this.saveChain;
+    if (this.storageFailed || this.pendingDatabase) throw new Error("MySQL tiene escrituras pendientes.");
+    const db = await this.pool.getConnection();
+    try {
+      await db.beginTransaction();
+      const [[stored]] = await db.execute("SELECT revision,book_data FROM vc_contact_book_meta WHERE session_code=? FOR UPDATE",[code]);
+      const revision = Number(stored?.revision || 0);
+      if (Number(operation.revision) !== revision) throw Object.assign(new Error("La base cambió. Recarga antes de editar."),{conflict:true});
+      const {action,id,list} = operation;
+      const metadata = stored ? parseJson(stored.book_data) : null;
+      let contacts = [];
+      if (action === "deleteList") {
+        const [rows] = await db.execute("SELECT contact_id FROM vc_contact_book_contacts WHERE session_code=? AND BINARY list_name=BINARY ?",[code,list]);
+        contacts = rows.map(row => ({id:row.contact_id,list}));
+      } else if (typeof id === "string") {
+        const [rows] = await db.execute("SELECT contact_data FROM vc_contact_book_contacts WHERE session_code=? AND contact_id=?",[code,id]);
+        contacts = rows.map(row => parseJson(row.contact_data));
+      }
+      const edited = editBook(metadata && {...metadata,contacts},operation);
+      if (action === "add" || action === "edit") {
+        const contact = edited.contacts.find(c => c.id === id);
+        const [[duplicate]] = await db.execute(`SELECT 1 FROM vc_contact_book_contacts WHERE session_code=?
+          AND BINARY list_name=BINARY ? AND phone=? AND contact_id<>? LIMIT 1`,[code,contact.list,contact.phone,id]);
+        if (duplicate) throw Object.assign(new Error("Teléfono duplicado."),{status:400});
+        if (action === "add") {
+          const [[size]] = await db.execute("SELECT COUNT(*) AS n FROM vc_contact_book_contacts WHERE session_code=?",[code]);
+          if (Number(size.n)>=100000) throw Object.assign(new Error("Base de contactos completa."),{status:400});
+          await db.execute("UPDATE vc_contact_book_contacts SET position=position+1 WHERE session_code=?",[code]);
+          await db.execute("INSERT INTO vc_contact_book_contacts(session_code,contact_id,list_name,phone,position,contact_data) VALUES(?,?,?,?,?,?)",
+            contactBookRowValues(code,contact,0));
+        } else await db.execute("UPDATE vc_contact_book_contacts SET phone=?,list_name=?,contact_data=? WHERE session_code=? AND contact_id=?",
+          [contact.phone,contact.list,JSON.stringify(contact),code,id]);
+      } else if (action === "deleteList") {
+        await db.execute("DELETE FROM vc_contact_book_contacts WHERE session_code=? AND BINARY list_name=BINARY ?",[code,list]);
+      } else if (action === "delete") {
+        await db.execute("DELETE FROM vc_contact_book_contacts WHERE session_code=? AND contact_id=?",[code,id]);
+      }
+      const data = contactBookMetadata(edited);
+      const updated = session.contactBook ? editBook(session.contactBook,operation) : null;
+      await db.execute(`INSERT INTO vc_contact_book_meta(session_code,revision,book_data) VALUES(?,?,?)
+        ON DUPLICATE KEY UPDATE revision=VALUES(revision),book_data=VALUES(book_data)`,[code,revision+1,JSON.stringify(data)]);
+      await db.commit();
+      this.contactBookMetadata.set(code,{revision:revision+1,data});
+      this.normalizedContactBooks.add(code);
+      if (updated) this.contactBookCache.set(code,updated);
+      else this.contactBookCache.delete(code);
+      session.contactBook = updated;
+      session.hasContactBook = true;
+      session.contactBookRevision = revision+1;
+      session.updatedAt = Date.now();
+      return revision+1;
+    } catch (error) {
+      await db.rollback();
+      throw error;
+    } finally { db.release(); }
+  }
+
+  async getContactBookSummary(code, session) {
+    await this.saveChain;
+    let book = session.contactBook || {};
+    let revision = session.contactBookRevision || 0;
+    let counts, reminders;
+    if (this.databaseConfigured && this.contactBookStorageEnabled) {
+      const db = await this.pool.getConnection();
+      try {
+        await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+        await db.beginTransaction();
+        const [[meta]] = await db.execute(`SELECT revision, JSON_OBJECT(
+          'lists',JSON_EXTRACT(book_data,'$.lists'), 'activeList',JSON_EXTRACT(book_data,'$.activeList'),
+          'preferences',JSON_EXTRACT(book_data,'$.preferences')) AS summary
+          FROM vc_contact_book_meta WHERE session_code=?`, [code]);
+        book = meta ? parseJson(meta.summary) : {};
+        revision = Number(meta?.revision || 0);
+        [counts] = await db.execute(`WITH digits AS (
+          SELECT REGEXP_REPLACE(phone,'[^0-9]','') AS value FROM vc_call_attempts WHERE session_code=?
+        ), called AS (
+          SELECT DISTINCT CASE WHEN LENGTH(value)=11 AND LEFT(value,2)='51' THEN SUBSTRING(value,3) ELSE value END AS phone FROM digits
+        ) SELECT MIN(c.list_name) AS list, COUNT(*) AS total,
+          SUM(CASE WHEN called.phone IS NOT NULL OR CAST(JSON_UNQUOTE(JSON_EXTRACT(m.book_data,
+          CONCAT('$.calledCounts.', JSON_QUOTE(c.contact_id)))) AS UNSIGNED)>0 THEN 1 ELSE 0 END) AS called
+          FROM vc_contact_book_contacts c JOIN vc_contact_book_meta m USING(session_code)
+          LEFT JOIN called ON called.phone=c.phone WHERE c.session_code=? GROUP BY BINARY c.list_name`, [code, code]);
+        const [rows] = await db.execute(`SELECT contact_data FROM vc_contact_book_contacts c
+          JOIN vc_contact_book_meta m USING(session_code) WHERE c.session_code=?
+          AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(contact_data,'$.note'))) REGEXP 'llamar|callback'
+          AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(m.book_data, CONCAT('$.dismissedReminderIds.',JSON_QUOTE(c.contact_id)))),'false')='false'
+          ORDER BY position,contact_id LIMIT 3`, [code]);
+        reminders = rows.map(row => parseJson(row.contact_data));
+        await db.commit();
+      } catch (error) {
+        await db.rollback();
+        throw error;
+      } finally { db.release(); }
+    } else {
+      const called = new Set();
+      for (const entry of this.records.values()) if (entry.code === code) called.add(phoneKey(entry.row.phone));
+      const lists = new Map();
+      reminders = [];
+      for (const contact of book.contacts || []) {
+        const list = contact.list || "Principal";
+        const count = lists.get(list) || { list, total:0, called:0 };
+        count.total++;
+        if (called.has(phoneKey(contact.phone)) || Number(book.calledCounts?.[contact.id]) > 0) count.called++;
+        lists.set(list, count);
+        if (reminders.length < 3 && /llamar|callback/i.test(contact.note) && !book.dismissedReminderIds?.[contact.id]) reminders.push(contact);
+      }
+      counts = [...lists.values()];
+    }
+    return {revision, lists:book.lists || ["Principal"], activeList:book.activeList || "Principal",
+      preferences:book.preferences || {}, reminders,
+      totals:Object.fromEntries(counts.map(row => [row.list, Number(row.total)])),
+      calledCounts:Object.fromEntries(counts.map(row => [row.list, Number(row.called)]))};
+  }
+
   async getContactBookPage(code, session, { list, q, limit, cursor }) {
     await this.saveChain;
     if (!this.contactBookStorageEnabled || !this.databaseConfigured) {
@@ -671,7 +787,9 @@ this.env = env;
         total++;
         const id = String(contact.id);
         if (cursor && (position < cursor.position || (position === cursor.position && id <= cursor.id))) continue;
-        if (rows.length <= limit) rows.push({ position, id, contact });
+        if (rows.length <= limit) rows.push({ position, id, contact: {...contact,
+          attempts:Number(book.calledCounts?.[id] || contact.attempts || 0),
+          duration:Number(book.callDurations?.[id] || 0), rowStatus:book.contactRowStatus?.[id] || ""} });
       }
       return { revision: session.contactBookRevision || 0, total, rows };
     }
@@ -697,11 +815,17 @@ this.env = env;
         where += " AND (position > ? OR (position = ? AND contact_id > ?))";
         params.push(cursor.position, cursor.position, cursor.id);
       }
-      const [rows] = await db.execute(`SELECT position,contact_id,contact_data FROM vc_contact_book_contacts
+      const [rows] = await db.execute(`SELECT position,contact_id,contact_data,
+        JSON_UNQUOTE(JSON_EXTRACT(book_data,CONCAT('$.calledCounts.',JSON_QUOTE(contact_id)))) AS attempts,
+        JSON_UNQUOTE(JSON_EXTRACT(book_data,CONCAT('$.callDurations.',JSON_QUOTE(contact_id)))) AS duration,
+        JSON_UNQUOTE(JSON_EXTRACT(book_data,CONCAT('$.contactRowStatus.',JSON_QUOTE(contact_id)))) AS rowStatus
+        FROM vc_contact_book_contacts JOIN vc_contact_book_meta USING(session_code)
         WHERE ${where} ORDER BY position,contact_id LIMIT ?`, [...params, String(limit + 1)]);
       await db.commit();
       return { revision: Number(meta?.revision || 0), total: Number(count.total),
-        rows: rows.map(row => ({ position: Number(row.position), id: row.contact_id, contact: parseJson(row.contact_data) })) };
+        rows: rows.map(row => ({ position: Number(row.position), id: row.contact_id, contact: {
+          ...parseJson(row.contact_data), attempts:Number(row.attempts || 0), duration:Number(row.duration || 0), rowStatus:row.rowStatus || ""
+        } })) };
     } catch (error) {
       await db.rollback();
       throw error;

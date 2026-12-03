@@ -65,9 +65,7 @@ window.AppDialogs = {
 };
 
 window.dismissReminder = (id) => {
-    Contacts.dismissedReminderIds[id] = true;
-    Contacts.saveDismissedReminders();
-    dashboardActions.renderReminderFloat();
+    Contacts.dismissReminder(id);
 };
 
 socket.on("quote:open_modal", data => openQuoteModal(data));

@@ -61,7 +61,15 @@
       "path": "/api/session/:code/contact-book"
     },
     {
-      "method": "PUT",
+      "method": "GET",
+      "path": "/api/session/:code/contact-book/contacts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/session/:code/contact-book/operations"
+    },
+    {
+      "method": "PATCH",
       "path": "/api/session/:code/contact-book"
     },
     {

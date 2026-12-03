@@ -41,16 +41,7 @@ function _renderCampaignPanelSync() {
   dashboardActions.renderAssignedListsPanel();
   const campaignStatus = String(dashboardState.campaignState?.status || "idle");
   const assignmentsCount = Object.keys(dashboardState.campaignState?.assignments || {}).length;
-  const listsCacheKey = `${Contacts.contacts.length}:${Contacts.lists.length}:${typeof Contacts.getRevision === "function" ? Contacts.getRevision() : 0}`;
-  if (renderCampaignPanel._listsKey !== listsCacheKey) {
-    const availableContactLists = new Set();
-    for (const contact of Contacts.contacts) {
-      if (dashboardActions.normalizeValidPeruPhone(contact.phone)) availableContactLists.add(contact.list || "Principal");
-    }
-    renderCampaignPanel._availableLists = Contacts.lists.filter(name => availableContactLists.has(name));
-    renderCampaignPanel._listsKey = listsCacheKey;
-  }
-  const availableLists = renderCampaignPanel._availableLists || [];
+  const availableLists = Contacts.lists.filter(name => Contacts.totals[name] > 0);
   const hasAdminLists = (dashboardState.adminCallableLists || []).some(item => item.pending > 0);
   const availableWorkers = (dashboardState.latestSessionState?.phoneWorkers || []).filter((worker) => worker.connected && !worker.paused).length;
   if (refs.campaignStartBtn) {
@@ -229,22 +220,6 @@ async function saveVoiceAgentConfig(enabled) {
   return null;
 }
 
-async function startCampaignRunLegacy() {
-  if (!Contacts.contacts.length) {
-    setStatus("Importa o agrega contactos antes de iniciar la campaña.", true);
-    return;
-  }
-  const data = await postCampaignAction("/campaign/start", {
-    contacts: Contacts.contacts.map((contact) => ({
-      id: contact.id,
-      name: contact.name,
-      phone: contact.phone,
-      note: contact.note || ""
-    }))
-  });
-  if (data) setStatus("Campaña iniciada.", true);
-}
-
 async function startCampaignRun() {
   const startButton = refs.campaignStartBtn;
   const originalText = startButton?.textContent || "Iniciar todos";
@@ -258,14 +233,8 @@ async function startCampaignRun() {
     if (!dashboardActions.connectContactBook) throw new Error("No se pudo conectar con la base de contactos de esta sala.");
     await dashboardActions.connectContactBook();
   }
-  const eligibleForGeneral = (contact) => !["completed", "failed", "awaiting_callback"].includes(String(contact.campaignStatus || ""))
-    && contact.technicalResult !== "no_contactado";
   const listAssignments = dashboardActions.getPairingListAssignments();
-  const workerByList = new Map(listAssignments.map(({ listName, slot }) => [listName, slot.deviceId]));
-  const assignedListNames = new Set(workerByList.keys());
-  const selectedContacts = Contacts.contacts.filter((contact) =>
-    dashboardActions.normalizeValidPeruPhone(contact.phone) && eligibleForGeneral(contact)
-  );
+  const localTotal = Contacts.totalContacts();
   const listName = "Asignación automática";
   const remoteSourceLists = [];
   for (const { listName: assignedName, slot } of listAssignments) {
@@ -274,14 +243,14 @@ async function startCampaignRun() {
       remoteSourceLists.push({ sessionCode: srcCode, listName: rest.join(":"), targetWorkerId: slot.deviceId });
     }
   }
-  if (!remoteSourceLists.length && !selectedContacts.length && Array.isArray(dashboardState.adminCallableLists)) {
+  if (!remoteSourceLists.length && !localTotal && Array.isArray(dashboardState.adminCallableLists)) {
     for (const item of dashboardState.adminCallableLists) {
       if (item.pending > 0 && item.sessionCode !== dashboardState.sessionCode) {
         remoteSourceLists.push({ sessionCode: item.sessionCode, listName: item.listName, targetWorkerId: "" });
       }
     }
   }
-  if (!selectedContacts.length && !remoteSourceLists.length) {
+  if (!localTotal && !remoteSourceLists.length) {
     setStatus(`La lista ${listName} no tiene contactos.`, true);
     return;
   }
@@ -294,16 +263,8 @@ async function startCampaignRun() {
     listName,
     maxAttempts: 2,
     ...(remoteSourceLists.length ? { sourceLists: remoteSourceLists } : {}),
-    contacts: selectedContacts.map((contact) => ({
-      id: contact.id,
-      name: contact.name,
-      phone: dashboardActions.normalizeValidPeruPhone(contact.phone),
-      note: contact.note || "",
-      list: contact.list || "Principal",
-      targetWorkerId: assignedListNames.has(contact.list || "Principal")
-        ? (workerByList.get(contact.list || "Principal") || "")
-        : ""
-    }))
+    localBook: Boolean(localTotal),
+    listWorkers: listAssignments.map(({listName,slot}) => ({list:listName,workerId:slot.deviceId}))
   });
   if (data) {
     const dispatched = Number(data.dispatched || 0);
@@ -311,7 +272,7 @@ async function startCampaignRun() {
       setStatus("La campaña se preparó, pero ningún equipo estaba disponible para recibir la primera llamada. Revisa el estado de los equipos e inténtalo nuevamente.", true);
       return;
     }
-    const totalContacts = Array.isArray(data.campaign?.contacts) ? data.campaign.contacts.length : selectedContacts.length;
+    const totalContacts = data.campaign?.contacts?.length ?? localTotal;
     setStatus(`Llamada general iniciada: ${totalContacts} contactos y ${dispatched} llamadas enviadas.`, true);
   }
   } catch (error) {
@@ -385,7 +346,7 @@ async function markContactDisposition(contactId, result) {
 
 function syncCampaignResultsToContacts() {
   const campaignContacts = Array.isArray(dashboardState.campaignState?.contacts) ? dashboardState.campaignState.contacts : [];
-  const contactsById = new Map(Contacts.contacts.map(contact => [String(contact.id), contact]));
+  const contactsById = new Map(Contacts.visibleItems.map(contact => [String(contact.id), contact]));
   for (const result of campaignContacts) {
     const local = contactsById.get(String(result.id));
     if (!local) continue;
@@ -400,5 +361,5 @@ function syncCampaignResultsToContacts() {
   // Los resultados y estados de campaña ya son persistidos en el servidor y MySQL (call_attempts).
   // No reenviar los 850 KB del libro completo en cada tick de llamada para no saturar la red ni MySQL.
 }
-return { getCampaignContactMap, getActiveCampaignContact, campaignCounter, renderCampaignPanel, fetchCampaignState, postCampaignAction, stopCampaignRun, saveVoiceAgentConfig, startCampaignRunLegacy, startCampaignRun, pauseCampaignRun, resumeCampaignRun, skipCampaignContact, markCampaignResult, markContactDisposition, syncCampaignResultsToContacts };
+return { getCampaignContactMap, getActiveCampaignContact, campaignCounter, renderCampaignPanel, fetchCampaignState, postCampaignAction, stopCampaignRun, saveVoiceAgentConfig, startCampaignRun, pauseCampaignRun, resumeCampaignRun, skipCampaignContact, markCampaignResult, markContactDisposition, syncCampaignResultsToContacts };
 }

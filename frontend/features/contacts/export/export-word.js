@@ -8,7 +8,7 @@ import * as Contacts from '../contacts-repository.js';
  */
 export function createExportWord(dashboardState, dashboardActions) {
 async function exportContactsToWord() {
-  if (!Contacts.contacts.length) {
+  if (!Contacts.totalContacts()) {
     setStatus("No hay contactos para exportar.", true);
     return;
   }
@@ -45,8 +45,8 @@ async function exportContactsToWord() {
           <tbody>
     `;
 
-    Contacts.contacts.forEach(contact => {
-      const callCount = Number(Contacts.calledCounts[contact.id] || 0);
+    for await (const page of Contacts.exportPages()) for (const contact of page) {
+      const callCount = Number(contact.attempts || 0);
       htmlContent += `
         <tr>
           <td>${dashboardActions.escHtml(contact.name)}</td>
@@ -55,14 +55,14 @@ async function exportContactsToWord() {
           <td>${callCount > 0 ? `<span class="call-count">${callCount}</span>` : "0"}</td>
         </tr>
       `;
-    });
+    }
 
     htmlContent += `
           </tbody>
         </table>
         <p style="margin-top: 20px; font-size: 12px; color: #666;">
-          Total de contactos: ${Contacts.contacts.length} |
-          Contactos llamados: ${Contacts.contacts.reduce((acc, c) => acc + (Number(Contacts.calledCounts[c.id] || 0) > 0 ? 1 : 0), 0)}
+          Total de contactos: ${Contacts.totalContacts()} |
+          Contactos llamados: ${Contacts.calledContacts()}
         </p>
       </body>
       </html>

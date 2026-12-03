@@ -110,15 +110,11 @@ function renderTurnPendingContacts() {
   if (refs.pendingTurnBodyEl) {
     refs.pendingTurnBodyEl.innerHTML = filteredPending.length
       ? filteredPending.map((contact) => {
-          const sourceContact = Contacts.contacts.find((item) =>
-            (item.list || "Principal") === (contact.list || "Principal")
-            && dashboardActions.normalizeValidPeruPhone(item.phone) === dashboardActions.normalizeValidPeruPhone(contact.phone)
-          ) || contact;
           return `<tr>
           <td>${dashboardActions.escHtml(contact.list || "Principal")}</td>
           <td>${dashboardActions.escHtml(contact.name || "Sin nombre")}</td>
           <td>${dashboardActions.escHtml(contact.phone || "-")}</td>
-          <td>${dashboardActions.contactActionButtons(sourceContact, "turn-pending")}</td>
+          <td>${dashboardActions.contactActionButtons(contact, "turn-pending")}</td>
         </tr>`;
         }).join("")
       : `<tr><td colspan="4" class="pending-turn-empty">No hay números pendientes del turno.</td></tr>`;

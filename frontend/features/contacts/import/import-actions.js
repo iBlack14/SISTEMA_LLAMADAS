@@ -62,12 +62,12 @@ async function addImportedContacts() {
     let data = await response.json().catch(() => ({}));
     if (response.status === 409 && data.conflict) {
       showImportSaveFeedback("La base se actualizó en otra pestaña. Sincronizando y reintentando la importación…");
-      await Contacts.refreshDatabase(true);
+      await Contacts.refreshDatabase();
       response = await sendImport();
       data = await response.json().catch(() => ({}));
     }
     if (!response.ok || !data.ok) throw new Error(data.error || "No se pudo importar la base.");
-    await Contacts.refreshDatabase(true);
+    await Contacts.refreshDatabase();
     const added = data.batches.reduce((sum, batch) => sum + batch.added, 0);
     const called = data.batches.reduce((sum, batch) => sum + batch.skippedCalled, 0);
     const blocked = data.batches.reduce((sum, batch) => sum + batch.skippedBlocked, 0);

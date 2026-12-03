@@ -119,7 +119,7 @@ function renderSingleSlot(slot, index, state, actions) {
   const paused = worker?.paused || state.campaignState?.pausedWorkerIds?.includes(slot.deviceId);
   const assignment = actions.getPairingListAssignments().find(item => item.slot.id === slot.id);
   const list = assignment?.listName || "";
-  const localOptions = (Contacts.lists || []).filter(name => Contacts.contacts.some(c => (c.list || "Principal") === name));
+  const localOptions = Contacts.lists.filter(name => Contacts.totals[name] > 0);
   const adminLists = (Array.isArray(state.adminCallableLists) ? state.adminCallableLists : [])
     .filter(item => item.sessionCode !== state.sessionCode);
   const optionEntries = localOptions.map(name => ({ value: name, label: name }));
@@ -136,8 +136,8 @@ function renderSingleSlot(slot, index, state, actions) {
   const remoteMatch = list.startsWith("__user__:") ? adminLists.find(item => item.key === list) : null;
   const pending = remoteMatch
     ? Number(remoteMatch.pending || 0)
-    : Contacts.contacts.filter(c => (c.list || "Principal") === list && !c.attempts && !actions.contactAnnualBlock(c)).length;
-  const label = !assigned ? "Sin vincular" : !connected ? "Desconectado" : busy ? (answered ? "En llamada" : "Marcando") : paused ? "Detenido" : !list ? "Sin lista" : pending ? "Disponible" : "Sin contactos pendientes";
+    : Contacts.pendingByList === null ? null : Number(Contacts.pendingByList[list] || 0);
+  const label = !assigned ? "Sin vincular" : !connected ? "Desconectado" : busy ? (answered ? "En llamada" : "Marcando") : paused ? "Detenido" : !list ? "Sin lista" : pending === null ? "Consultando pendientes" : pending ? "Disponible" : "Sin contactos pendientes";
   const tone = !connected ? "offline" : busy ? (answered ? "active" : "dialing") : "ready";
   const voicemailDetected = connected && (active?.technicalResult === "buzon_de_voz" || (!busy && worker?.detectedVoicemail));
   const detectorTone = !connected ? "offline" : voicemailDetected ? "detected" : worker?.detectorState || "unknown";
