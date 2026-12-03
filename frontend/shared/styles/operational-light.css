@@ -632,6 +632,10 @@ body:has(#contactsContent:not([hidden])) #status,
     border-color: #eee7f0;
 }
 
+#contactsContent #adminListsContacts td {
+    color: #111 !important;
+}
+
 :is(#callsContent, #contactsContent) :is(button, input, select):focus-visible {
     outline: 3px solid #c08ad1;
     outline-offset: 3px;
