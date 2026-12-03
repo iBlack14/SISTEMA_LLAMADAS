@@ -54,14 +54,15 @@ export function mergeImportedContactBatches(bookInput, batches, { annualBlocks =
   const prepared = (batches || []).map(batch => {
     const list = String(batch?.list || "").trim().replace(/\s+/g, " ");
     if (!list || !Array.isArray(batch?.contacts) || !batch.contacts.length) throw new Error("Cada base requiere un nombre y contactos.");
-    const contacts = batch.contacts.map(contact => ({
+    const normalizedContacts = batch.contacts.map(contact => ({
       ...contact,
       rawPhone: String(contact?.phone || ""),
       phone: phoneKey(contact?.phone),
       name: String(contact?.name || contact?.company || "Contacto").trim() || "Contacto",
       company: String(contact?.company || contact?.name || "").trim()
-    })).filter(contact => /^\d{6,15}$/.test(contact.phone));
-    if (!contacts.length) throw new Error(`La base "${list}" no contiene teléfonos válidos.`);
+    }));
+    const contacts = normalizedContacts.filter(contact => /^\d{9}$/.test(contact.phone));
+    const skippedInvalid = normalizedContacts.length - contacts.length;
     const matchingName = existingByList.get(normalizeListName(list));
     if (matchingName?.length) {
       const error = new Error(`La base "${list}" ya está en uso. Usa otro nombre.`);
@@ -85,7 +86,7 @@ export function mergeImportedContactBatches(bookInput, batches, { annualBlocks =
         throw error;
       }
     }
-    return { list, contacts };
+    return { list, contacts, skippedInvalid };
   });
 
   const importedPhones = new Set();
@@ -104,6 +105,7 @@ export function mergeImportedContactBatches(bookInput, batches, { annualBlocks =
     let skippedBlocked = 0;
     let skippedDuplicate = 0;
     let skippedExcluded = 0;
+    let skippedInvalid = batch.skippedInvalid;
     for (const contact of batch.contacts) {
       const phone = contact.phone;
       if (isExcludedCampaignContact(contact, batch.list)) { skippedExcluded++; continue; }
@@ -125,9 +127,9 @@ export function mergeImportedContactBatches(bookInput, batches, { annualBlocks =
     }
     if (!book.lists.includes(batch.list)) book.lists.push(batch.list);
     if (added) fingerprints[fingerprint(phoneSet(batch.contacts))] = { list: batch.list, importedAt: new Date().toISOString() };
-    batch.result = { list: batch.list, added, skippedCalled, skippedBlocked, skippedDuplicate, skippedExcluded };
+    batch.result = { list: batch.list, added, skippedCalled, skippedBlocked, skippedDuplicate, skippedExcluded, skippedInvalid };
   }
   book.preferences.importedBaseFingerprints = fingerprints;
   if (prepared[0]?.list) book.activeList = prepared[0].list;
-  return { book, batches: prepared.map(({ result }) => result || { list: "", added: 0, skippedCalled: 0, skippedBlocked: 0, skippedDuplicate: 0, skippedExcluded: 0 }) };
+  return { book, batches: prepared.map(({ result }) => result || { list: "", added: 0, skippedCalled: 0, skippedBlocked: 0, skippedDuplicate: 0, skippedExcluded: 0, skippedInvalid: 0 }) };
 }

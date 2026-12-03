@@ -548,7 +548,8 @@ async function confirmImport() {
       data.skippedCalled ? `${data.skippedCalled} ya llamados` : "",
       data.skippedBlocked ? `${data.skippedBlocked} bloqueados` : "",
       data.skippedDuplicate ? `${data.skippedDuplicate} duplicados` : "",
-      data.skippedExcluded ? `${data.skippedExcluded} instituciones protegidas` : ""
+      data.skippedExcluded ? `${data.skippedExcluded} instituciones protegidas` : "",
+      data.skippedInvalid ? `${data.skippedInvalid} teléfonos no válidos (se requieren 9 dígitos)` : ""
     ].filter(Boolean);
     const successMessage = `✅ ${data.added} contactos listos para llamar en "${list}".${skipped.length ? ` Omitidos: ${skipped.join(", ")}.` : ""}`;
     hideImportPreview();

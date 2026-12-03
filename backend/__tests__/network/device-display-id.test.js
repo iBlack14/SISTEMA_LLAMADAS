@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NetworkMonitor } from "../../services/network/network-monitor.js";
-import { shortAndroidId } from "../../../frontend/features/admin/devices/android-id.js";
+import { shortDeviceId } from "../../../frontend/shared/device-id.js";
 
 function fixture() {
   const workers = [
@@ -74,8 +74,7 @@ test("clearing a manual device id keeps the Android identity", async () => {
   assert.equal(monitor.displayIdFor("phone-1"), "");
 });
 
-test("admin Android ID display abbreviates only the visible suffix", () => {
-  assert.equal(shortAndroidId("4191cc25cf2992f5"), "992f5");
-  assert.equal(shortAndroidId("abc"), "abc");
-  assert.equal(shortAndroidId(""), "");
+test("admin Android ID display uses the same numeric short id as Network Core", () => {
+  const deviceId = "android-device-identity";
+  assert.equal(shortDeviceId(deviceId), "79958");
 });

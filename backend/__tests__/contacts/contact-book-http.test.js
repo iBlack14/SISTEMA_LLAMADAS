@@ -79,6 +79,11 @@ test("contact book HTTP: access, literal search, cursor, progress and scoped edi
   const imported = await fetch(base+"/import",{method:"POST",headers,body:JSON.stringify({batches:[{list:"Import",contacts:[{name:"Imported",phone:"999888777"}]}]})});
   assert.equal(imported.status,200);
   assert.equal((await get("/contacts?list=Import")).total,1);
+  const invalidImport = await fetch(base+"/import",{method:"POST",headers,body:JSON.stringify({
+    batches:[{list:"Invalid",contacts:[{name:"Fijo no llamable",phone:"01444555"}]}]
+  })});
+  assert.equal(invalidImport.status,422);
+  assert.match((await invalidImport.json()).error,/1 no tienen 9 dígitos llamables/);
 
   let storedEdit = null;
   persistence.databaseConfigured = true;

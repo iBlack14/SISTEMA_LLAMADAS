@@ -73,7 +73,8 @@ async function addImportedContacts() {
     const blocked = data.batches.reduce((sum, batch) => sum + batch.skippedBlocked, 0);
     const duplicates = data.batches.reduce((sum, batch) => sum + batch.skippedDuplicate, 0);
     const excluded = data.batches.reduce((sum, batch) => sum + batch.skippedExcluded, 0);
-    const details = [called ? `${called} ya llamados omitidos` : "", blocked ? `${blocked} bloqueados omitidos` : "", duplicates ? `${duplicates} duplicados omitidos` : "", excluded ? `${excluded} instituciones protegidas omitidas` : ""].filter(Boolean);
+    const invalid = data.batches.reduce((sum, batch) => sum + batch.skippedInvalid, 0);
+    const details = [called ? `${called} ya llamados omitidos` : "", blocked ? `${blocked} bloqueados omitidos` : "", duplicates ? `${duplicates} duplicados omitidos` : "", excluded ? `${excluded} instituciones protegidas omitidas` : "", invalid ? `${invalid} teléfonos no válidos (se requieren 9 dígitos) omitidos` : ""].filter(Boolean);
     const successMessage = `${data.batches.length} lista(s) guardada(s): ${added} contacto(s) listo(s) para llamar${details.length ? `; ${details.join(", ")}` : ""}.`;
 
     setStatus(successMessage, true);

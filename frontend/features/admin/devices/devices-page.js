@@ -1,5 +1,5 @@
 import { apiFetch, requireLogin } from "../../auth/auth-session.js?v=20261119-users-ui3";
-import { shortAndroidId } from "./android-id.js";
+import { shortDeviceId } from "../../../shared/device-id.js";
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -44,7 +44,7 @@ function deviceRow(item) {
   return `<tr data-device-id="${esc(item.deviceId || "")}" data-equipment-number="${esc(item.number)}">
     <td><strong>Equipo ${equipmentNumber}</strong></td>
     <td>${esc(label)}</td>
-    <td><code title="${esc(item.deviceId || "")}">${linked ? esc(shortAndroidId(item.deviceId)) : "—"}</code></td>
+    <td><code title="${esc(item.deviceId || "")}">${linked ? esc(shortDeviceId(item.deviceId)) : "—"}</code></td>
     <td>${linked ? `<form class="device-id-form">
       <input type="text" name="displayId" value="${esc(displayId)}" placeholder="Ej. 1" maxlength="6"
         pattern="[1-9][0-9]{0,5}" inputmode="numeric" autocomplete="off" spellcheck="false"
