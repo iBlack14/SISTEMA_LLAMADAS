@@ -14,7 +14,7 @@ export function createWorkspaceController(dashboardState, dashboardActions) {
     if (!dashboardState.sessionCode || !dashboardState.dashboardToken) return;
     const bookCode = dashboardState.sessionCode;
     const bookToken = dashboardState.dashboardToken;
-    Contacts.connectDatabase(bookCode, async (method, body) => {
+    return Contacts.connectDatabase(bookCode, async (method, body) => {
       const response = await fetch(`${API_BASE}/api/session/${encodeURIComponent(bookCode)}/contact-book`, {
         method, cache: "no-store", headers: { "Content-Type": "application/json", "X-Dashboard-Token": bookToken },
         ...(body ? { body: JSON.stringify(body) } : {})

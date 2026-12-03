@@ -1,5 +1,5 @@
 import { createDashboardState } from "./dashboard-state.js";
-import { bindDashboardEvents } from "./dashboard-events.js";
+import { bindDashboardEvents } from "./dashboard-events.js?v=20261203-contact-book-init";
 import { createListAssignments } from "../features/devices/list-assignments.js";
 import { createDashboardLifecycle } from "./dashboard-lifecycle.js?v=20261202-start-click-load";
 import { createDashboardFormat } from "../shared/formatting/dashboard-format.js";
@@ -9,7 +9,7 @@ import { createShiftPanel } from "../features/shifts/shift-panel.js";
 import { createContactParsers } from "../features/contacts/import/contact-parsers.js";
 import { createImportPreview } from "../features/contacts/import/import-preview.js";
 import { createDialogs } from "../shared/ui/dialogs.js";
-import { createImportActions } from "../features/contacts/import/import-actions.js";
+import { createImportActions } from "../features/contacts/import/import-actions.js?v=20261203-contact-book-init";
 import { createContactsView } from "../features/contacts/contacts-view.js";
 import { createAudioControls } from "../features/calls/audio/audio-controls.js";
 import { createWorkspaceController } from "../features/workspace/workspace-controller.js?v=20261203-contact-book-no-cache";

@@ -252,6 +252,7 @@ socket.on("session:created", ({ code, dashboardToken: createdToken }) => {
   refs.sessionCodeIn.value = code;
   dashboardActions.saveSessionCode(code, dashboardState.dashboardToken);
   dashboardActions.updateSessionUi({ connected: { dashboard: true, phone: false } });
+  dashboardActions.connectContactBook?.()?.catch(error => setStatus(error.message || "No se pudo cargar la base de contactos.", true));
   dashboardActions.loadPairingData(code);
   dashboardActions.fetchCampaignState(code);
 });
@@ -262,6 +263,7 @@ socket.on("session:joined", ({ code, role }) => {
     refs.sessionCodeIn.value = code;
     dashboardActions.saveSessionCode(code);
     dashboardActions.updateSessionUi({ connected: { dashboard: true, phone: dashboardState.currentPhoneLinked } });
+    dashboardActions.connectContactBook?.()?.catch(error => setStatus(error.message || "No se pudo cargar la base de contactos.", true));
     dashboardActions.loadPairingData(code);
     dashboardActions.fetchCampaignState(code);
   }

@@ -37,6 +37,10 @@ async function addImportedContacts() {
   showImportSaveFeedback("Guardando los contactos en MySQL…");
 
   try {
+    if (!Contacts.isDatabaseReady?.()) {
+      if (!dashboardActions.connectContactBook) throw new Error("No se pudo conectar con la base de contactos de esta sala.");
+      await dashboardActions.connectContactBook();
+    }
     let preparedBatches = dashboardState.importPreviewBatches.length ? dashboardState.importPreviewBatches : null;
     if (!preparedBatches) {
       const defaultTab = dashboardState.currentImportFileName ? dashboardState.currentImportFileName.split('.')[0] : "Lista Nueva";
