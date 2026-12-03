@@ -21,7 +21,6 @@ import { collectCallAttempts } from "../services/calls/call-history.js";
 import { CallHistoryGate } from "../services/calls/call-history-gate.js";
 import { normalizeMessageContacts, upsertMessageContact } from "../services/messaging/message-contacts.js";
 import {
-  ensureCampaign,
   getCampaignSnapshot,
   startCampaign,
   pauseCampaign,
@@ -55,7 +54,7 @@ import {
 // Extraído del servidor original; conserva validaciones y contratos públicos.
 export function registerWorkspaceEvents(runtime, services, socket) {
 const { io, sessions, workspaces, network } = runtime;
-const { saveSoon, getPairingSlotByToken, upsertPhoneWorker, syncSessionPhoneState, emitCampaignState, detachSocketFromCurrentSession, dispatchCampaignCalls, getOrCreateSession, emitState, emitMessageContacts, resumeAssignedDial } = services;
+const { saveSoon, getPairingSlotByToken, upsertPhoneWorker, syncSessionPhoneState, emitCampaignState, detachSocketFromCurrentSession, getOrCreateSession, emitState, emitMessageContacts } = services;
   const openWorkspace = async ({ dashboardClientId, previousCode } = {}) => {
     const user = socket.data.authUser;
     if (!user) return;
@@ -155,14 +154,12 @@ const { saveSoon, getPairingSlotByToken, upsertPhoneWorker, syncSessionPhoneStat
       }
     }
     let rotatedPairingToken = "";
-    let joinedWorkerId = "";
     if (role === "phone") {
       const worker = upsertPhoneWorker(session, {
         socketId: socket.id,
         deviceId: deviceId || "web-phone",
         deviceName: deviceName || "Android bridge"
       });
-      joinedWorkerId = worker.id;
       if (pairingSlot) {
         bindDeviceToPairingSlot(session, pairingSlot, {
           deviceId: deviceId || worker.id,
@@ -192,28 +189,9 @@ const { saveSoon, getPairingSlotByToken, upsertPhoneWorker, syncSessionPhoneStat
     if (role === "dashboard") emitMessageContacts(normalizedCode);
     if (role === "phone") network.notifyChanged();
 
-    // If a phone joined and a campaign is running but idle, kickstart it.
-    // We wait RECONNECT_SETTLE_MS before dispatching so the APK has time to
-    // report its real call state (e.g. it may still have a physical call active
-    // that it reported as "ended" on reconnect). Without this grace period the
-    // server sends a new dial order that Android rejects with call_already_active,
-    // which wastes 30 s waiting for the watchdog to free the assignment.
-    if (role === "phone") {
-        const campaign = ensureCampaign(session);
-        if (campaign.status === "running") {
-            const RECONNECT_SETTLE_MS = Number(process.env.PHONE_RECONNECT_SETTLE_MS || 4000);
-            const reconnectedWorker = session.phoneWorkers?.find(w => w.id === joinedWorkerId);
-            if (reconnectedWorker) {
-              reconnectedWorker.blockDispatchUntil = Date.now() + RECONNECT_SETTLE_MS;
-              console.info(`[PHONE_RECONNECT] equipo reconectado; dispatch bloqueado ${RECONNECT_SETTLE_MS}ms sesión=${String(normalizedCode).slice(-2)} equipo=${String(joinedWorkerId).slice(-8)}`);
-            }
-            setTimeout(() => {
-              if (reconnectedWorker) reconnectedWorker.blockDispatchUntil = 0;
-              resumeAssignedDial?.(normalizedCode, joinedWorkerId);
-              dispatchCampaignCalls(normalizedCode);
-            }, RECONNECT_SETTLE_MS);
-        }
-    }
+    // Linking/relinking a phone QR never starts or resumes calls. Calls are
+    // dispatched only by explicit campaign actions or after a call terminal
+    // event from an already-running campaign.
   });
 
 

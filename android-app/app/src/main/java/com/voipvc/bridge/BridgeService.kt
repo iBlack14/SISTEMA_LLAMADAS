@@ -723,9 +723,21 @@ class BridgeService : Service() {
         mainHandler.postDelayed({ emitPhoneStatus("failed", "dial_error_retry", correlateCampaign = true, force = true) }, 1000)
             return DialResult(false, "Número bloqueado. Quítalo de la lista de bloqueos antes de llamar.")
         }
-        if (isActuallyInCall() || activeCommandId.isNotBlank()) {
+        val telecomInCall = isActuallyInCall()
+        if (!telecomInCall &&
+            activeCommandId.isNotBlank() &&
+            lastCallState in setOf("idle", "ended", "failed")) {
+            Log.w(TAG, "[DIAL] recovering stale terminal campaign tracking command=${activeCommandId.takeLast(8)} state=$lastCallState")
+            clearCampaignTracking()
+        }
+        if (telecomInCall || activeCommandId.isNotBlank()) {
             Log.w(TAG, "[DIAL] rejected: another call is active")
-            emitCallTrace("dial_rejected", commandId, callId, "call_already_active")
+            emitCallTrace(
+                "dial_rejected",
+                commandId,
+                callId,
+                if (telecomInCall) "telecom_in_call" else "stale_command_active"
+            )
         emitPhoneStatus("failed", "dial_error", correlateCampaign = true, force = true)
         mainHandler.postDelayed({ emitPhoneStatus("failed", "dial_error_retry", correlateCampaign = true, force = true) }, 1000)
             return DialResult(false, "El teléfono ya está atendiendo otra llamada")
