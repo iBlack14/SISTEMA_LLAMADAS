@@ -83,7 +83,7 @@ function mutate(operation) {
   const result = queue.then(async () => {
     if (request !== transport) return false;
     let attempt = 0;
-    const maxAttempts = 5;
+    const maxAttempts = 3;
     while (attempt < maxAttempts) {
       attempt++;
       try {
@@ -98,9 +98,9 @@ function mutate(operation) {
           window.dispatchEvent(new CustomEvent("contact-book:error",{detail:error.message}));
           return false;
         }
-        // Conflicto de revisión: refrescar y reintentar con pequeña pausa
+        // Conflicto de revisión: refrescar y reintentar con pausa creciente
         await refreshDatabase();
-        await new Promise(resolve => setTimeout(resolve, 150 * attempt));
+        await new Promise(resolve => setTimeout(resolve, 300 * attempt));
       }
     }
     return false;
@@ -113,10 +113,24 @@ export async function flushDatabase() {
   await loading;
   if (await queue === false) throw new Error("No se confirmó el último cambio de la libreta.");
 }
+let preferenceDebounceTimer = null;
+const preferencePending = new Map();
+
 export function setPreference(key,value) {
   if (!ready || JSON.stringify(preferences[key]) === JSON.stringify(value)) return;
   preferences[key] = structuredClone(value);
-  return mutate({action:"preference",key,value});
+  preferencePending.set(key, value);
+  if (preferenceDebounceTimer) clearTimeout(preferenceDebounceTimer);
+  preferenceDebounceTimer = setTimeout(() => {
+    const batch = [...preferencePending.entries()];
+    preferencePending.clear();
+    preferenceDebounceTimer = null;
+    // Enviar cada preferencia cambiada como un PATCH separado (serializado por mutate)
+    for (const [key, value] of batch) {
+      mutate({action:"preference",key,value});
+    }
+  }, 300);
+  return Promise.resolve(false);
 }
 export const dismissReminder = id => mutate({action:"dismiss",id});
 export const recordDial = id => mutate({action:"recordDial",id});
