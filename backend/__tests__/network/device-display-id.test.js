@@ -57,6 +57,10 @@ test("manual device ids are unique and valid", async () => {
   duplicates.add("1");
   await assert.rejects(monitor.setDisplayId("phone-1", "1"), error => error.status === 409);
   await assert.rejects(monitor.setDisplayId("phone-1", "con espacios"), error => error.status === 400);
+  await assert.rejects(monitor.setDisplayId("phone-1", "A1"), error => error.status === 400);
+  await assert.rejects(monitor.setDisplayId("phone-1", "0"), error => error.status === 400);
+  await assert.rejects(monitor.setDisplayId("phone-1", "01"), error => error.status === 400);
+  await assert.rejects(monitor.setDisplayId("phone-1", "1234567"), error => error.status === 400);
   await assert.rejects(monitor.setDisplayId("missing", "2"), error => error.status === 404);
 });
 

@@ -9,7 +9,7 @@ const displayState = state => state === "in_call" ? "in_call" : activeStates.has
 const timestamp = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
 const iso = value => value ? new Date(value).toISOString() : null;
 const isTest = id => /^(android-test-|TEST-|SIM-)/.test(id);
-const DISPLAY_ID_PATTERN = /^[A-Za-z0-9._-]{1,32}$/;
+const DISPLAY_ID_PATTERN = /^[1-9]\d{0,5}$/;
 const EMPTY_METRICS = summarizeAttempts([]);
 const EMPTY_HISTORY_VERSION = createHash("sha256").update("[]").digest("hex").slice(0, 24);
 
@@ -110,7 +110,7 @@ export class NetworkMonitor {
     if (!this.pool?.query) throw Object.assign(new Error("La base de datos no admite IDs manuales."), { status: 503 });
     const next = String(displayId ?? "").trim();
     if (next && !DISPLAY_ID_PATTERN.test(next)) {
-      throw Object.assign(new Error("El ID debe tener de 1 a 32 caracteres: letras, números, punto, guion o guion bajo."), { status: 400 });
+      throw Object.assign(new Error("El ID manual debe ser un número del 1 al 999999, sin espacios ni símbolos."), { status: 400 });
     }
     await this.syncRegistry(this.candidates());
     const row = this.registry.find(item => item.device_id === id);

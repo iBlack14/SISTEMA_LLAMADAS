@@ -45,11 +45,11 @@ function deviceRow(item) {
     <td>${esc(label)}</td>
     <td><code title="${esc(item.deviceId || "")}">${linked ? esc(item.deviceId) : "—"}</code></td>
     <td>${linked ? `<form class="device-id-form">
-      <input type="text" name="displayId" value="${esc(displayId)}" placeholder="Ej. 1" maxlength="32"
-        pattern="[A-Za-z0-9._-]{1,32}" autocomplete="off" spellcheck="false"
+      <input type="text" name="displayId" value="${esc(displayId)}" placeholder="Ej. 1" maxlength="6"
+        pattern="[1-9][0-9]{0,5}" inputmode="numeric" autocomplete="off" spellcheck="false"
         aria-label="ID manual del equipo ${equipmentNumber}">
       <button class="button secondary" type="submit">Guardar</button>
-      <small>Vacío = sin ID manual</small>
+      <small>Número del 1 al 999999 (ej. 1 o 2). Vacío = sin ID manual</small>
     </form>` : '<span class="muted">Sin vincular</span>'}</td>
     <td><span class="device-state" data-tone="${esc(stateTone(item.state))}">${esc(item.state || "Sin señal")}</span></td>
   </tr>`;

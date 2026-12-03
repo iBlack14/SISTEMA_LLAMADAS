@@ -32,7 +32,8 @@ function reportData(session, date, context = createReportContext()) {
   return (session.reportArchive || [])
     .filter(matchesDate)
     .flatMap(splitReportByList)
-    .map(record => hydrateReportDetails(record, session, knownAttempts))
+     .map(record => hydrateReportDetails(record, session, knownAttempts,
+       workerId => runtime.network?.displayIdFor?.(workerId) || ""))
     .map(r => {
       const last = new Map();
 

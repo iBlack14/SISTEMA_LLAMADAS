@@ -18,7 +18,16 @@ test("historical device and shift metadata reach rows and call history",()=>{
  assert.equal(report.contacts[0].workerName,"Xiaomi prueba");
  assert.equal(report.contacts[0].attemptNumber,1);
  assert.equal(report.calls.length,5);
- assert.equal(report.teamShifts["Xiaomi prueba"],"TURNO TARDE");
+  assert.equal(report.teamShifts["Xiaomi prueba"],"TURNO TARDE");
+});
+test("manual numeric device id is shown in report labels",()=>{
+ const contacts=[{id:"c1",phone:"900000001"}];
+ const history=[{contactId:"c1",attemptId:"a1",phone:"900000001",workerId:"phone-1",
+   workerName:"Xiaomi prueba",startedAt:"2026-11-11T23:30:00Z"}];
+ const report=hydrateReportDetails({contacts,history},{phoneWorkers:[{id:"phone-1",name:"Xiaomi prueba"}]},
+   new Map(),workerId=>workerId==="phone-1"?"1":"");
+ assert.equal(report.calls[0].workerName,"Xiaomi prueba · ID 1");
+ assert.equal(report.contacts[0].workerName,"Xiaomi prueba · ID 1");
 });
 test("five real attempts produce three mailboxes, two no answers and two pending contacts",()=>{
  const detailed=buildDetailedReport(fixture(),"Xiaomi prueba");

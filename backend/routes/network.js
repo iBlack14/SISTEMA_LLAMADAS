@@ -468,8 +468,8 @@ runtime.app.patch("/api/network/devices/:deviceId", runtime.auth.requireAdmin, r
   if (!deviceId || deviceId.length > 191) {
     return res.status(400).json({ ok: false, error: "Dispositivo no válido." });
   }
-  if (displayId && !/^[A-Za-z0-9._-]{1,32}$/.test(displayId)) {
-    return res.status(400).json({ ok: false, error: "El ID debe tener de 1 a 32 caracteres: letras, números, punto, guion o guion bajo." });
+  if (displayId && !/^[1-9]\d{0,5}$/.test(displayId)) {
+    return res.status(400).json({ ok: false, error: "El ID manual debe ser un número del 1 al 999999, sin espacios ni símbolos." });
   }
   try {
     const snapshot = await runtime.network.setDisplayId(deviceId, displayId);
