@@ -34,11 +34,11 @@
   --on-accent: #2a0638;
 
   /* Tonos de estado — brillantes y con contraste suficiente sobre superficies */
-  --tone-active: #2563eb;
-  --tone-dialing: #eab308;
-  --tone-ready: #16a34a;
-  --tone-offline: #dc2626;
-  --tone-unknown: #6b7280;
+  --tone-active: #00b0ff;
+  --tone-dialing: #ffd600;
+  --tone-ready: #00e676;
+  --tone-offline: #ff1744;
+  --tone-unknown: #9ca3af;
 }
 
 /* ── Reset ──────────────────────────────────────────────── */
@@ -313,13 +313,13 @@ h3 {
 
 .status-dot.connected {
   background: var(--tone-active);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22), 0 0 8px var(--tone-active);
+  box-shadow: 0 0 0 3px rgba(0, 176, 255, 0.3), 0 0 10px var(--tone-active);
   animation: pulse 2s ease-in-out infinite;
 }
 
 @keyframes pulse {
   50% {
-    box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.08), 0 0 8px var(--tone-active);
+    box-shadow: 0 0 0 5px rgba(0, 176, 255, 0.15), 0 0 10px var(--tone-active);
   }
 }
 
@@ -471,7 +471,8 @@ h3 {
   justify-content: center;
   flex-shrink: 0;
   margin: 0 0 6px;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 24%, transparent),
+    0 0 16px color-mix(in srgb, var(--tone) 52%, transparent);
   transition: transform .15s ease, box-shadow .15s ease;
 }
 
@@ -607,7 +608,7 @@ h3 {
 .indicator[data-tone=active] .indicator-dot {
   color: #ffffff;
   transform: none;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14), 0 0 8px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 0 0 3px rgba(0, 176, 255, 0.34), 0 0 18px rgba(0, 176, 255, 0.48);
   animation: equipment-halo 2.8s ease-in-out infinite;
 }
 
@@ -623,16 +624,16 @@ h3 {
 
 @keyframes equipment-halo {
   0%, 100% {
-    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14), 0 0 8px rgba(37, 99, 235, 0.12);
+    box-shadow: 0 0 0 3px rgba(0, 176, 255, 0.28), 0 0 15px rgba(0, 176, 255, 0.36);
   }
   50% {
-    box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.32), 0 0 14px rgba(37, 99, 235, 0.38);
+    box-shadow: 0 0 0 6px rgba(0, 176, 255, 0.42), 0 0 22px rgba(0, 176, 255, 0.62);
   }
 }
 
 .indicator[data-tone=dialing] .indicator-dot {
-  color: #261600;
-  box-shadow: 0 0 0 3px rgba(255, 192, 70, 0.28), 0 3px 10px rgba(0, 0, 0, 0.32);
+  color: #302600;
+  box-shadow: 0 0 0 3px rgba(255, 214, 0, 0.38), 0 0 18px rgba(255, 214, 0, 0.48);
 }
 
 .indicator[data-tone=ready] .indicator-dot {
@@ -671,6 +672,7 @@ h3 {
 
 .legend i {
   background: var(--tone);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--tone) 65%, transparent);
 }
 
 .legend b {
@@ -2912,10 +2914,10 @@ footer {
   background: #b9a2c6;
 }
 
-.device-state[data-tone="active"]::before { background: #2563eb; }
-.device-state[data-tone="dialing"]::before { background: #eab308; }
-.device-state[data-tone="ready"]::before { background: #16a34a; }
-.device-state[data-tone="offline"]::before { background: #dc2626; }
+.device-state[data-tone="active"]::before { background: #00b0ff; box-shadow: 0 0 8px rgba(0, 176, 255, .7); }
+.device-state[data-tone="dialing"]::before { background: #ffd600; box-shadow: 0 0 8px rgba(255, 214, 0, .65); }
+.device-state[data-tone="ready"]::before { background: #00e676; box-shadow: 0 0 8px rgba(0, 230, 118, .65); }
+.device-state[data-tone="offline"]::before { background: #ff1744; box-shadow: 0 0 8px rgba(255, 23, 68, .65); }
 
 .devices-footnote {
   margin: 16px 28px 24px;

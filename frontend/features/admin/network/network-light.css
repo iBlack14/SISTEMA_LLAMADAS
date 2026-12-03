@@ -28,11 +28,11 @@ body:has(#networkView:not([hidden])) {
   --accent: #79258e;
   --accent-bg: #f1e9f5;
   --on-accent: #fff;
-  --tone-active: #2563eb;
-  --tone-dialing: #eab308;
-  --tone-ready: #16a34a;
-  --tone-offline: #dc2626;
-  --tone-unknown: #6b7280;
+  --tone-active: #00b0ff;
+  --tone-dialing: #ffd600;
+  --tone-ready: #00e676;
+  --tone-offline: #ff1744;
+  --tone-unknown: #9ca3af;
 }
 
 body:has(#networkView:not([hidden])) {
