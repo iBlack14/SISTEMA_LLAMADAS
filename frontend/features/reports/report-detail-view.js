@@ -1203,37 +1203,43 @@ function renderDetails() {
     reportState.$("reportTotalPdfTop")?.addEventListener("click", event =>
       downloadTotalReports(event.currentTarget));
 
-    const startReportCalls = async (targetReportId, contactIds) => {
-      if (!contactIds.length || selectionSubmitting) return;
+    const startReportCalls = async (groups) => {
+      if (!groups || !groups.length || selectionSubmitting) return;
       selectionSubmitting = true;
       updateSelection();
       const button = reportState.$("reportContinue");
       const feedback = reportState.$("reportSelectionFeedback");
       button.disabled = true;
       feedback.hidden = true;
+      let totalQueued = 0;
+      let totalDispatched = 0;
+      let firstError = null;
       try {
-        const response = await fetch(
-          reportActions.endpoint(
-            `/reports/${encodeURIComponent(targetReportId)}/continue`
-          ),
-
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-Dashboard-Token": reportActions.dashboardToken() },
-            body: JSON.stringify({ contactIds, manualRetry: true })
+        for (const { targetReportId, contactIds } of groups) {
+          if (!contactIds.length) continue;
+          const response = await fetch(
+            reportActions.endpoint(
+              `/reports/${encodeURIComponent(targetReportId)}/continue`
+            ),
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-Dashboard-Token": reportActions.dashboardToken() },
+              body: JSON.stringify({ contactIds, manualRetry: true })
+            }
+          );
+          const data = await response.json();
+          if (!response.ok) {
+            if (!firstError) firstError = Error(data.error || `No se pudo iniciar para ${contactIds.length} contactos`);
+            continue;
           }
-        );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw Error(data.error || "No se pudo iniciar");
+          totalQueued += data.queued || 0;
+          totalDispatched += data.dispatched || 0;
         }
-
+        if (firstError) throw firstError;
         reportState.selectedContactIds.clear();
         reportState.$("reportBackBtn").click();
         const statusText = reportState.$("statusText");
-        if (statusText) statusText.textContent = `${data.queued} contactos seleccionados agregados a la campaña.`;
+        if (statusText) statusText.textContent = `${totalQueued} contactos seleccionados agregados a la campaña.`;
       } catch (error) {
         feedback.textContent = error.message || "No se pudieron iniciar las llamadas seleccionadas.";
         feedback.hidden = false;
@@ -1243,7 +1249,24 @@ function renderDetails() {
       }
     };
 
-    reportState.$("reportContinue").onclick = () => startReportCalls(report.id, [...reportState.selectedContactIds]);
+    reportState.$("reportContinue").onclick = () => {
+      if (!reportState.selectedContactIds.size) return;
+      const contactReportMap = new Map();
+      for (const reportItem of reportState.reports) {
+        for (const contact of reportItem.rows || []) {
+          contactReportMap.set(String(contact.id), reportItem.id);
+        }
+      }
+      const groupsMap = new Map();
+      for (const contactId of reportState.selectedContactIds) {
+        const reportId = contactReportMap.get(contactId);
+        if (!reportId) continue;
+        if (!groupsMap.has(reportId)) groupsMap.set(reportId, []);
+        groupsMap.get(reportId).push(contactId);
+      }
+      const groups = Array.from(groupsMap.entries()).map(([targetReportId, contactIds]) => ({ targetReportId, contactIds }));
+      startReportCalls(groups);
+    };
     reportState.$("reportDetails").querySelectorAll("[data-open-report]").forEach(button => {
       button.onclick = () => {
         reportState.selectedReport = button.dataset.openReport;
