@@ -243,13 +243,21 @@ body:has(#networkView:not([hidden])) .panel {
 }
 
 #networkView .indicator .orb-connection[data-connection=connected] {
-  background: #166534 !important;
-  color: #ffffff !important;
+  background: #00e676 !important;
+  color: #063b20 !important;
+  box-shadow: inset 0 1px rgba(255, 255, 255, .4), 0 0 18px rgba(0, 230, 118, .62) !important;
 }
 
 #networkView .indicator .orb-connection[data-connection=disconnected] {
-  background: #be123c !important;
+  background: #ff1744 !important;
   color: #ffffff !important;
+  box-shadow: inset 0 1px rgba(255, 255, 255, .28), 0 0 18px rgba(255, 23, 68, .62) !important;
+}
+
+#networkView .indicator .orb-connection[data-connection=unknown] {
+  background: #818b9a !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px rgba(255, 255, 255, .28), 0 0 14px rgba(156, 163, 175, .42) !important;
 }
 
 #networkView .equipment-position .button {

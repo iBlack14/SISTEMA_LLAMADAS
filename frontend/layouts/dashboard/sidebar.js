@@ -135,7 +135,7 @@ async function loadAdminWorkspace() {
     document.head.append(stylesheet);
     const networkLightStylesheet = document.createElement("link");
     networkLightStylesheet.rel = "stylesheet";
-     networkLightStylesheet.href = "/features/admin/network/network-light.css?v=20261203-state-dots-vivid";
+     networkLightStylesheet.href = "/features/admin/network/network-light.css?v=20261203-state-bars-final";
     document.head.append(networkLightStylesheet);
     const voiceStylesheet = document.createElement("link");
     voiceStylesheet.rel = "stylesheet";
