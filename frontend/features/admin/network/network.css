@@ -2815,7 +2815,7 @@ footer {
 
 .devices-table-wrap {
   overflow: auto;
-  max-height: 540px;
+  max-height: min(760px, calc(100vh - 300px));
   padding: 18px 28px 0;
 }
 
@@ -2938,6 +2938,10 @@ footer {
   .devices-toolbar,
   .devices-table-wrap {
     padding-inline: 20px;
+  }
+
+  .devices-table-wrap {
+    max-height: min(55vh, 460px);
   }
 
   #devicesView .notice,
