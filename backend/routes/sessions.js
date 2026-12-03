@@ -139,9 +139,9 @@ runtime.app.post("/api/session/:code/contact-book/import", async (req, res) => {
       session.contactBook = await runtime.persistence.loadContactBook(code);
     }
     const result = await runtime.historyGate.serialize(code, async () => {
-      if (Number(req.body?.revision) !== Number(session.contactBookRevision || 0)) {
-        throw Object.assign(new Error("La base cambió. Recarga antes de importar."),{status:409,conflict:true});
-      }
+      // Imports are additive: merge the submitted batches into the latest
+      // in-memory book while serialized, rather than rejecting a stale client
+      // revision and leaving the user's list empty.
       const merged = mergeImportedContactBatches(session.contactBook, batches, {
         annualBlocks: services.annualBlocks(),
         globallyBlocked: services.globalBlockedNumbers(),
