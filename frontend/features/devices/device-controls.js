@@ -258,8 +258,8 @@ function getPairingListAssignmentByName(listName) {
 
 async function stopIndependentWorker(workerId) {
   if (!workerId) return;
-  const data = await dashboardActions.postCampaignAction(`/workers/${encodeURIComponent(workerId)}/pause`, { paused: true });
-  if (data) setStatus("Equipo detenido. No recibirá nuevas llamadas; la llamada actual no se colgó.", true);
+  const data = await dashboardActions.postCampaignAction(`/workers/${encodeURIComponent(workerId)}/stop-independent`);
+  if (data) setStatus(`Llamada detenida${data.heldContact?.phone ? `: ${data.heldContact.phone}` : ""}. No consumió un intento.`, true);
 }
 
 async function callContactFromAssignedList(contactId, listName, sourceContact = null) {
