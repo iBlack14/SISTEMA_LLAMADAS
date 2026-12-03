@@ -45,7 +45,7 @@
   #blockedNumbersView .blocked-window-header { gap: 12px; }
   #blockedNumbersView .blocked-number-form { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   #blockedNumbersView .blocked-list-toolbar { gap: 10px; align-items: center; }
-  #blockedNumbersCount { white-space: normal; max-width: 90px; padding: 20px 0 0; text-align: right; }
+  #blockedNumbersCount { white-space: nowrap; max-width: none; padding: 9px 14px; text-align: center; }
   #blockedNumbersView .blocked-name-column { width: 37%; }
   #blockedNumbersView .blocked-phone-column { width: 33%; }
   #blockedNumbersView .blocked-action-column { width: 30%; }
@@ -67,10 +67,11 @@ body:has(#blockedNumbersView:not([hidden])) #statusText { color: #796c81 !import
 #blockedNumbersCount {
   background: linear-gradient(135deg, #9c08d2 0%, #d81b9c 100%);
   color: #ffffff !important;
-  padding: 7px 16px;
+  padding: 9px 18px;
   border-radius: 99px;
   font-weight: 700;
-  font-size: 15px;
+  font-size: 20px;
+  line-height: 1.2;
 }
 #blockedNumbersView #blockedNumbersBack { color: #79258e !important; background: #fbf6fd !important; border-color: #d6b6e3 !important; transition: background-color .15s ease, border-color .15s ease; }
 #blockedNumbersView #blockedNumbersBack:hover { background: #eed5f7 !important; border-color: #9c08d2 !important; }
