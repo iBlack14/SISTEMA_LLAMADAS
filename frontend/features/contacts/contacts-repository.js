@@ -87,8 +87,6 @@ function mutate(operation) {
     while (attempt < maxAttempts) {
       attempt++;
       try {
-        // Siempre refrescar antes de enviar para usar la revisión más reciente del servidor
-        await refreshDatabase();
         const data = await request("PATCH",{...operation, revision});
         if (request !== transport) return false;
         revision = data.revision;
