@@ -79,4 +79,20 @@ test("contact book HTTP: access, literal search, cursor, progress and scoped edi
   const imported = await fetch(base+"/import",{method:"POST",headers,body:JSON.stringify({batches:[{list:"Import",contacts:[{name:"Imported",phone:"999888777"}]}]})});
   assert.equal(imported.status,200);
   assert.equal((await get("/contacts?list=Import")).total,1);
+
+  let storedEdit = null;
+  persistence.databaseConfigured = true;
+  persistence.contactBookStorageEnabled = true;
+  persistence.editStoredContactBook = async (code, storedSession, operation) => {
+    storedEdit = {code, session:storedSession, operation};
+    storedSession.contactBookRevision = 599;
+    return 599;
+  };
+  session.contactBookRevision = 597;
+  const normalizedEdit = await fetch(base,{method:"PATCH",headers,
+    body:JSON.stringify({revision:598,action:"preference",key:"pairingListAssignments",value:{slot1:"Principal"}})});
+  assert.equal(normalizedEdit.status,200,"normalized MySQL transaction should validate its own revision");
+  assert.equal((await normalizedEdit.json()).revision,599);
+  assert.equal(storedEdit.code,"ABC");
+  assert.equal(storedEdit.operation.revision,598);
 });

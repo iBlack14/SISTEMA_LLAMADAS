@@ -155,13 +155,17 @@ runtime.app.get("/api/session/:code/contact-book/operations", async (req,res) =>
 runtime.app.patch("/api/session/:code/contact-book", async (req, res) => {
   const code = String(req.params.code).toUpperCase().trim();
   const session = runtime.sessions.get(code);
-  if (!session) return res.status(404).json({ok:false,error:"Sesión no encontrada"});
+    if (!session) return res.status(404).json({ok:false,error:"Sesión no encontrada"});
   try {
     const revision = await runtime.historyGate.serialize(code, async () => {
-      if (Number(req.body?.revision) !== Number(session.contactBookRevision || 0)) {
+      const normalizedStorage = runtime.persistence.databaseConfigured && runtime.persistence.contactBookStorageEnabled;
+      // In normalized MySQL mode editStoredContactBook locks and validates the
+      // authoritative revision inside its transaction. The session's in-memory
+      // revision can lag when another writer has already advanced the book.
+      if (!normalizedStorage && Number(req.body?.revision) !== Number(session.contactBookRevision || 0)) {
         throw Object.assign(new Error("La base cambió. Recarga antes de editar."),{conflict:true});
       }
-      if (runtime.persistence.databaseConfigured && runtime.persistence.contactBookStorageEnabled) {
+      if (normalizedStorage) {
         return runtime.persistence.editStoredContactBook(code,session,req.body);
       }
       const previous = session.contactBook || (session.hasContactBook && await runtime.persistence.loadContactBook(code));
