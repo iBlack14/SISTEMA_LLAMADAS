@@ -47,15 +47,21 @@ async function addImportedContacts() {
       }
       preparedBatches = [{ listName, contacts: dashboardState.importPreviewData }];
     }
-    const response = await fetch(`${API_BASE}/api/session/${encodeURIComponent(dashboardState.sessionCode)}/contact-book/import`, {
+    const importUrl = `${API_BASE}/api/session/${encodeURIComponent(dashboardState.sessionCode)}/contact-book/import`;
+    const importBatches = preparedBatches.map(batch => ({ list: batch.listName, contacts: batch.contacts }));
+    const sendImport = () => fetch(importUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Dashboard-Token": dashboardState.dashboardToken },
-      body: JSON.stringify({
-        revision: Contacts.getRevision(),
-        batches: preparedBatches.map(batch => ({ list: batch.listName, contacts: batch.contacts }))
-      })
+      body: JSON.stringify({ revision: Contacts.getRevision(), batches: importBatches })
     });
-    const data = await response.json().catch(() => ({}));
+    let response = await sendImport();
+    let data = await response.json().catch(() => ({}));
+    if (response.status === 409 && data.conflict) {
+      showImportSaveFeedback("La base se actualizó en otra pestaña. Sincronizando y reintentando la importación…");
+      await Contacts.refreshDatabase(true);
+      response = await sendImport();
+      data = await response.json().catch(() => ({}));
+    }
     if (!response.ok || !data.ok) throw new Error(data.error || "No se pudo importar la base.");
     await Contacts.refreshDatabase(true);
     const added = data.batches.reduce((sum, batch) => sum + batch.added, 0);
