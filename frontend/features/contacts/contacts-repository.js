@@ -82,18 +82,25 @@ function mutate(operation) {
   const request = transport;
   const result = queue.then(async () => {
     if (request !== transport) return false;
-    try {
-      const data = await request("PATCH",{...operation, revision});
-      if (request !== transport) return false;
-      revision = data.revision;
-      await refreshDatabase();
-      return true;
-    } catch (error) {
-      if (request !== transport) return false;
-      if (error.status === 409) await refreshDatabase();
-      window.dispatchEvent(new CustomEvent("contact-book:error",{detail:error.message}));
-      return false;
+    let attempt = 0;
+    while (attempt < 2) {
+      attempt++;
+      try {
+        const data = await request("PATCH",{...operation, revision});
+        if (request !== transport) return false;
+        revision = data.revision;
+        await refreshDatabase();
+        return true;
+      } catch (error) {
+        if (request !== transport) return false;
+        if (error.status !== 409 || attempt >= 2) {
+          window.dispatchEvent(new CustomEvent("contact-book:error",{detail:error.message}));
+          return false;
+        }
+        await refreshDatabase();
+      }
     }
+    return false;
   });
   queue = result.catch(() => false);
   return result;
