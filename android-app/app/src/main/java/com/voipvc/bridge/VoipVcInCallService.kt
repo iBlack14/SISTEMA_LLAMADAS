@@ -63,6 +63,14 @@ class VoipVcInCallService : InCallService() {
 
         fun isTrackingCalls(): Boolean = liveCalls().isNotEmpty()
 
+        // null means this app cannot authoritatively inspect Telecom calls yet.
+        fun hasNoLiveCalls(): Boolean? {
+            val service = activeService ?: return null
+            return service.calls.none {
+                it.state != Call.STATE_DISCONNECTED && it.state != Call.STATE_DISCONNECTING
+            }
+        }
+
         fun hasLiveCall(phoneNumber: String): Boolean = findLiveCall(phoneNumber) != null
 
         fun isCallDefinitelyAbsent(phoneNumber: String): Boolean {

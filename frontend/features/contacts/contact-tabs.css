@@ -233,7 +233,7 @@
 #contactsContent #contactsPagination button:disabled { opacity: .45; cursor: not-allowed; }
 #contactsContent .contacts-import-notice[hidden] { display: none !important; }
 #contactsContent .contacts-import-notice { max-width: min(48%, 580px); padding: 8px 12px; border: 1px solid rgb(34 197 94 / 40%); border-radius: 999px; background: rgb(34 197 94 / 9%); color: #d6ffe4; font-size: 11px; }
-#contactsContent .contacts-import-notice[data-error="true"] { border-color: rgb(245 158 11 / 48%); background: rgb(245 158 11 / 10%); color: #ffe4b5; }
+#contactsContent .contacts-import-notice[data-error="true"] { border-color: #fecaca; background: #7f1d1d; color: #fff !important; font-weight: 700; }
 @media (max-width: 980px) {
   #contactsContent #contactsSection.contacts-workspace { grid-template-columns: minmax(185px, .3fr) minmax(0, 1fr); gap: 10px; }
   #contactsContent .contacts-main-panel { padding: 12px; }

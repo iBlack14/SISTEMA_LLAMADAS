@@ -724,19 +724,26 @@ class BridgeService : Service() {
             return DialResult(false, "Número bloqueado. Quítalo de la lista de bloqueos antes de llamar.")
         }
         val telecomInCall = isActuallyInCall()
-        if (!telecomInCall &&
-            activeCommandId.isNotBlank() &&
-            lastCallState in setOf("idle", "ended", "failed")) {
-            Log.w(TAG, "[DIAL] recovering stale terminal campaign tracking command=${activeCommandId.takeLast(8)} state=$lastCallState")
+        val hasActiveCommand = activeCommandId.isNotBlank()
+        val inCallServiceNoLiveCalls = VoipVcInCallService.hasNoLiveCalls()
+        val guard = DialGuard.evaluate(
+            telecomInCall = telecomInCall,
+            authoritativeNoLiveCalls = inCallServiceNoLiveCalls,
+            hasActiveCommand = hasActiveCommand,
+            lastCallState = lastCallState
+        )
+        Log.i(TAG, "[DIAL] guard telecomInCall=$telecomInCall inCallServiceNoLiveCalls=$inCallServiceNoLiveCalls activeCommand=$hasActiveCommand lastState=$lastCallState reject=${guard.rejectDial} reason=${guard.reason.ifBlank { "none" }}")
+        if (guard.clearStaleTracking) {
+            Log.w(TAG, "[DIAL] recovering stale terminal campaign tracking command=${activeCommandId.takeLast(8)} state=$lastCallState telecomInCall=$telecomInCall")
             clearCampaignTracking()
         }
-        if (telecomInCall || activeCommandId.isNotBlank()) {
+        if (guard.rejectDial) {
             Log.w(TAG, "[DIAL] rejected: another call is active")
             emitCallTrace(
                 "dial_rejected",
                 commandId,
                 callId,
-                if (telecomInCall) "telecom_in_call" else "stale_command_active"
+                guard.reason
             )
         emitPhoneStatus("failed", "dial_error", correlateCampaign = true, force = true)
         mainHandler.postDelayed({ emitPhoneStatus("failed", "dial_error_retry", correlateCampaign = true, force = true) }, 1000)
