@@ -298,6 +298,7 @@ async function showRange() {
       reportState.selectedDate = "";
       reportState.selectedReport = ALL_REPORTS_ID;
       reportState.reportSearchTerm = "";
+      reportState.reportTeam = "all";
       reportState.visibleRubrosStart = 0;
       reportState.showingDetailedReport = false;
       reportState.detailedPendingOnly = false;
@@ -313,6 +314,7 @@ async function showDay(date) {
   reportState.hoverDate = "";
   reportState.selectedDate = date;
   reportState.reportSearchTerm = "";
+  reportState.reportTeam = "all";
    reportState.visibleRubrosStart = 0;
   setLoading("Cargando el día…");
 

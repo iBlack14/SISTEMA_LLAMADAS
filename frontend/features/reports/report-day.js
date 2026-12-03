@@ -2,11 +2,32 @@ import { ALL_REPORTS_ID, isInReportPeriod, reportPeriodLabel } from "./report-pe
 
 // report-day: comparte el estado del módulo de reportes sin crear conexiones.
 export function createReportDay(reportState, reportActions) {
+function reportTeams() {
+  const teams = new Set();
+  for (const report of reportState.reports) {
+    for (const item of [...(report.rows || []), ...(report.calls || [])]) {
+      const team = String(item.workerName || "").trim() || "SIN EQUIPO";
+      if (team) teams.add(team);
+    }
+  }
+  return [...teams].sort((left, right) => left.localeCompare(right, "es", { numeric: true }));
+}
 function renderDay() {
   const activeReport = reportState.reports.find(item => item.id === reportState.selectedReport);
   const consolidatedMode = reportState.selectedReport === ALL_REPORTS_ID;
+  const reportsForView = reportState.reportTeam && reportState.reportTeam !== "all"
+    ? reportState.reports.filter(report =>
+        [...(report.rows || []), ...(report.calls || [])].some(item =>
+          (String(item.workerName || "").trim() || "SIN EQUIPO") === reportState.reportTeam
+        )
+      )
+    : reportState.reports;
+  const teamFilterOptions = reportState.isAdmin ? `
+    <option value="all" ${reportState.reportTeam === "all" ? "selected" : ""}>Todos los equipos</option>
+    ${reportTeams().map(team => `<option value="${reportState.esc(team)}" ${reportState.reportTeam === team ? "selected" : ""}>${reportState.esc(team)}</option>`).join("")}
+  ` : "";
   const detailedReports = consolidatedMode
-    ? reportState.reports
+    ? reportsForView
     : activeReport ? [activeReport] : [];
   const reportTeamLabel = (name, owner = "") => {
     const team = String(name || "SIN EQUIPO").trim() || "SIN EQUIPO";
@@ -65,7 +86,12 @@ function renderDay() {
             <span>Usuario</span>
             <select id="reportScope" aria-label="Filtrar reportes por usuario">${userFilterOptions}</select>
           </label>` : ""}
-        ${reportState.viewedPeriod && reportState.reports.length ? `
+        ${reportState.isAdmin ? `
+          <label class="report-filter-field" for="reportTeam">
+            <span>Equipo</span>
+            <select id="reportTeam" aria-label="Filtrar reportes por equipo">${teamFilterOptions}</select>
+          </label>` : ""}
+        ${reportState.viewedPeriod && reportsForView.length ? `
           <label class="report-filter-field" for="reportRangeRecord">
             <span>Fecha y rubro</span>
             <select id="reportRangeRecord">
@@ -91,7 +117,7 @@ function renderDay() {
               `).join("")}
             </div>`
           : `<div class="report-rubros" aria-label="Rubros del reporte">
-              ${reportState.reports
+              ${reportsForView
                 .map((report, index) => `
                 <button
                   type="button"
@@ -108,7 +134,7 @@ function renderDay() {
       </div>
     </div>
 
-      ${reportState.reports.length ? `
+      ${reportsForView.length ? `
         <div id="reportDetails"></div>
       ` : `
         <p class="report-empty-state">No hay llamadas registradas para ${reportState.esc(reportPeriodLabel(reportState.viewedPeriod || {from: reportState.selectedDate, to: reportState.selectedDate}))}.</p>
@@ -141,6 +167,14 @@ function renderDay() {
     reportState.$("backCalendar").onclick = reportActions.showCalendar;
     const scopeSelect = reportState.$("reportScope");
     if (scopeSelect) scopeSelect.onchange = event => reportActions.setReportScope(event.target.value);
+    const teamSelect = reportState.$("reportTeam");
+    if (teamSelect) teamSelect.onchange = event => {
+      reportState.reportTeam = event.currentTarget.value || "all";
+      reportState.selectedReport = "";
+      reportState.showingDetailedReport = false;
+      reportState.detailedPendingOnly = false;
+      renderDay();
+    };
     if (reportState.$("reportRangeRecord")) reportState.$("reportRangeRecord").onchange = event => {
       reportState.selectedReport = event.currentTarget.value || ALL_REPORTS_ID;
       reportState.showingDetailedReport = false;
