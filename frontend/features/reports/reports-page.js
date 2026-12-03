@@ -3,7 +3,7 @@ import { currentUser } from "../auth/auth-session.js";
 import { createReportData } from "./report-data.js?v=20261119-report-filter-fix1";
 import { createReportCalendar } from "./report-calendar.js?v=20261202-fast";
 import { createReportDay } from "./report-day.js?v=20261119-global-detail-fix1";
-import { createReportDetailView } from "./report-detail-view.js?v=20261203-consolidated-call-fix1";
+import { createReportDetailView } from "./report-detail-view.js?v=20261203-consolidated-selection-fix2";
 
 // Una instancia del calendario y sus filtros por página.
 const reportState = {};

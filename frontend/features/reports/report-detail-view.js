@@ -40,7 +40,17 @@ function renderDetails() {
       reportState.selectedContactIds.clear();
     }
     const canSelect = contact => !contact.doNotCall && !contact.manualBlocked && !isInoperableAttempt(contact);
-    const eligibleIds = new Set(report.rows.filter(canSelect).map(contact => String(contact.id)));
+    const selectionKey = (reportItem, contact) => JSON.stringify([
+      String(reportItem.sessionCode || ""),
+      String(reportItem.id || ""),
+      String(contact.id || "")
+    ]);
+    const eligibleRows = allMode
+      ? reportState.reports.flatMap(item => (item.rows || []).map(contact => ({ report: item, contact })))
+      : (report.rows || []).map(contact => ({ report, contact }));
+    const eligibleIds = new Set(eligibleRows
+      .filter(({ contact }) => canSelect(contact))
+      .map(({ report: rowReport, contact }) => selectionKey(rowReport, contact)));
     for (const id of reportState.selectedContactIds) if (!eligibleIds.has(id)) reportState.selectedContactIds.delete(id);
 
     const normalizeSearchText = value => String(value ?? "")
@@ -746,10 +756,10 @@ function renderDetails() {
               <tbody>
                 ${pageRows.map(({ report: rowReport, contact }, index) => `
                   <tr>
-                    <td class="report-select-cell"><input type="checkbox" data-select-contact="${reportState.esc(String(contact.id))}"
+                    <td class="report-select-cell"><input type="checkbox" data-select-contact="${reportState.esc(selectionKey(rowReport, contact))}" data-contact-id="${reportState.esc(String(contact.id))}"
                       aria-label="Seleccionar ${reportState.esc(contact.name)} ${reportState.esc(contact.phone)}"
                       ${canSelect(contact) ? "" : `disabled title="${contact.doNotCall || ["numero_inexistente", "numero_incorrecto"].includes(contact.technicalResult) ? "NO VOLVER A LLAMAR" : contact.manualBlocked ? "BLOQUEADO" : "INOPERABLE"}"`}
-                      ${reportState.selectedContactIds.has(String(contact.id)) ? "checked" : ""} /></td>
+                      ${reportState.selectedContactIds.has(selectionKey(rowReport, contact)) ? "checked" : ""} /></td>
                     <td>${reportState.tablePage * rowsPerPage + index + 1}</td>
                     ${allMode ? `<td>${reportState.esc(rowReport.owner || "—")}</td>` : ""}
                     <td>${reportState.esc(contact.list || rowReport.rubro)}</td>
@@ -846,10 +856,10 @@ function renderDetails() {
       reportState.$("reportContinue").textContent = reportState.selectedContactIds.size ? `LLAMAR SELECCIONADOS (${reportState.selectedContactIds.size})` : "LLAMAR SELECCIONADOS";
     };
     reportState.$("reportSelectAll").onchange = event => {
-      for (const input of checkboxes()) {
-        input.checked = event.currentTarget.checked;
-        if (input.checked) reportState.selectedContactIds.add(input.dataset.selectContact);
-        else reportState.selectedContactIds.delete(input.dataset.selectContact);
+        for (const input of checkboxes()) {
+          input.checked = event.currentTarget.checked;
+          if (input.checked) reportState.selectedContactIds.add(input.dataset.selectContact);
+          else reportState.selectedContactIds.delete(input.dataset.selectContact);
       }
       updateSelection();
     };
@@ -1255,17 +1265,18 @@ function renderDetails() {
       const contactReportMap = new Map();
       for (const reportItem of reportState.reports) {
         for (const contact of reportItem.rows || []) {
-          contactReportMap.set(String(contact.id), reportItem.id);
+          contactReportMap.set(selectionKey(reportItem, contact), reportItem.id);
         }
       }
       const groupsMap = new Map();
-      for (const contactId of reportState.selectedContactIds) {
-        let reportId = contactReportMap.get(contactId);
+      for (const selectedKey of reportState.selectedContactIds) {
+        let reportId = contactReportMap.get(selectedKey);
         if (!reportId) continue;
         // En Vista Consolidada el id viene como "sessionCode-realId"; quita el prefijo
         if (sessionCode && reportId.startsWith(`${sessionCode}-`)) {
           reportId = reportId.slice(sessionCode.length + 1);
         }
+        const [, , contactId] = JSON.parse(selectedKey);
         if (!groupsMap.has(reportId)) groupsMap.set(reportId, []);
         groupsMap.get(reportId).push(contactId);
       }
