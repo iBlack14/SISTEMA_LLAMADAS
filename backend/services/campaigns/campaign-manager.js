@@ -398,11 +398,17 @@ export function getContactByWorker(session, workerId) {
 export function pickNextContact(session, workerId = "") {
   const campaign = ensureCampaign(session);
   const normalizedWorkerId = String(workerId || "").trim();
+  const workerSlot = normalizedWorkerId
+    ? (session.pairingSlots || []).find(slot => String(slot.deviceId || "") === normalizedWorkerId)
+    : null;
+  const assignedList = workerSlot
+    ? String(session.contactBook?.preferences?.pairingListAssignments?.[workerSlot.id] || "").trim()
+    : "";
   // Aggregate campaign names do not correspond to a contact-book list.
   const aggregateCampaign = ["Asignación automática", "Pendientes del turno"].includes(campaign.listName);
-  const listFilter = campaign.listName && !aggregateCampaign
-    ? (contact) => (contact.list || "Principal") === campaign.listName
-    : () => true;
+  const listFilter = contact =>
+    (!campaign.listName || aggregateCampaign || (contact.list || "Principal") === campaign.listName) &&
+    (!assignedList || (contact.list || "Principal") === assignedList);
 
   // Single-pass selection: detect whether any contact targets a worker while
   // finding the first pending / retry_pending candidate for both modes.
