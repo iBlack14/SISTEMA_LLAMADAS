@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid";
 import QRCode from "qrcode";
+import { getShiftSnapshot } from "../services/campaigns/shift-manager.js";
 import { bindDeviceToPairingSlot, clearDeviceFromPairingSlots, dedupePairingSlotDevices } from "../services/calls/pairing-lifecycle.js";
 import { normalizeBook, withProgress, uncalledContacts, excludeCalledPending, excludeBlockedPending, annualPhoneBlocks, phoneKey } from "../services/campaigns/contact-book.js";
 import {
@@ -158,6 +159,7 @@ runtime.app.post("/api/session/:code/workers/:workerId/start-independent", async
   const worker = (session.phoneWorkers || []).find((item) => item.id === workerId && item.connected && item.socketId);
   if (!worker) return res.status(404).json({ ok: false, error: "Telefono no conectado" });
   let submittedContacts = Array.isArray(req.body?.contacts) ? req.body.contacts : [];
+  const requestedListName = String(req.body?.listName || "").trim();
   const sourceSessionCode = String(req.body?.sourceSessionCode || "").trim();
   const sourceListName = String(req.body?.sourceListName || "").trim();
   if (!submittedContacts.length && sourceSessionCode && sourceListName && req.user?.role === "ADMINISTRADOR") {
@@ -190,8 +192,39 @@ runtime.app.post("/api/session/:code/workers/:workerId/start-independent", async
       submittedContacts = session.contactBook.contacts.filter((c) => (c.list || "Principal") === assignedList);
     }
   }
+  const pairingSlot = (session.pairingSlots || []).find((slot) => String(slot.deviceId || "") === workerId);
+  const assignedList = String(
+    session.contactBook?.preferences?.pairingListAssignments?.[pairingSlot?.id] || ""
+  ).trim();
+  const selectedList = sourceListName || requestedListName || assignedList || String(submittedContacts[0]?.list || "").trim();
+  if (!selectedList) {
+    return res.status(409).json({ ok: false, error: "No hay una lista asignada a este equipo. Selecciona una lista e inténtalo de nuevo." });
+  }
+  submittedContacts = submittedContacts.filter((contact) =>
+    String(contact?.list || "Principal").trim() === selectedList
+  );
+  if (!submittedContacts.length) {
+    return res.status(409).json({ ok: false, error: `La lista "${selectedList}" no tiene contactos disponibles para cargar.` });
+  }
+  const turn = getShiftSnapshot(session);
+  if (turn.detected.type === "outside" || !turn.current
+      || turn.current.date !== turn.detected.date || turn.current.type !== turn.detected.type) {
+    const schedule = turn.detected.nextSchedule || "el próximo turno habilitado";
+    return res.status(409).json({
+      ok: false,
+      error: `No se inició la llamada porque estás fuera del horario habilitado. Próximo turno: ${schedule}.`
+    });
+  }
+  if (pairingSlot) {
+    session.contactBook ||= { contacts: [], preferences: {} };
+    session.contactBook.preferences ||= {};
+    session.contactBook.preferences.pairingListAssignments ||= {};
+    session.contactBook.preferences.pairingListAssignments[pairingSlot.id] = selectedList;
+  }
   console.info(`[CALL_REQUEST] start-independent session=${code.slice(-2)} worker=${worker.id} contacts=${submittedContacts.length}`);
   const campaign = ensureCampaign(session);
+  const previousCampaignStatus = campaign.status;
+  const workerWasPaused = isWorkerPaused(session, workerId);
   const existingById = new Map(campaign.contacts.map((contact) => [String(contact.id), contact]));
   // Preparar la lista del equipo y reasignar contactos pendientes al nuevo equipo para continuar la lista.
   for (const input of submittedContacts) {
@@ -200,7 +233,7 @@ runtime.app.post("/api/session/:code/workers/:workerId/start-independent", async
     // Si el contacto está actualmente en llamada activa en OTRO teléfono, no interrumpirlo
     const isMidCallElsewhere = existing?.assignedWorkerId && existing.assignedWorkerId !== workerId && ["dialing", "ringing", "in_call"].includes(existing.status);
     if (isMidCallElsewhere) continue;
-    const ensured = ensureCampaignContact(session, { ...input, targetWorkerId: workerId });
+    const ensured = ensureCampaignContact(session, { ...input, list: selectedList, targetWorkerId: workerId });
     if (ensured) existingById.set(String(ensured.id), ensured);
   }
   campaign.status = "running";
@@ -208,6 +241,21 @@ runtime.app.post("/api/session/:code/workers/:workerId/start-independent", async
   resumeHeldContact(session, workerId);
   const dispatched = services.dispatchCampaignCalls(code, workerId);
   console.info(`[CALL_REQUEST] start-independent result session=${code.slice(-2)} worker=${worker.id} dispatched=${dispatched.length}`);
+  if (!dispatched.length) {
+    const workerBusy = ["dialing", "ringing", "in_call"].includes(String(worker.callState || "idle"))
+      || Boolean(campaign.assignments?.[workerId]);
+    const reason = workerBusy
+        ? "El teléfono ya tiene una llamada en curso. Deténla o espera a que termine."
+        : "No quedan contactos pendientes para llamar en esta lista; pueden estar completados, bloqueados o ya llamados.";
+    campaign.status = previousCampaignStatus;
+    setWorkerPaused(session, workerId, workerWasPaused);
+    session.updatedAt = Date.now();
+    services.saveSoon(code);
+    services.emitState(code);
+    services.emitCampaignState(code);
+    const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
+    return res.status(409).json({ ok: false, error: reason, code, workerId, dispatched: 0, campaign: summary });
+  }
   const { contacts: _omitContacts, history: _omitHistory, ...summary } = getCampaignSnapshot(session);
   return res.json({ ok: true, code, workerId, dispatched: dispatched.length, campaign: summary });
 });

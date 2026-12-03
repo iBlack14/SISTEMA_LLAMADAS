@@ -119,6 +119,7 @@ async function startIndependentWorker(workerId) {
     const [, sourceSessionCode, ...rest] = assignment.listName.split(":");
     const sourceListName = rest.join(":");
     const data = await dashboardActions.postCampaignAction(`/workers/${encodeURIComponent(workerId)}/start-independent`, {
+      listName: sourceListName,
       sourceSessionCode,
       sourceListName
     });
@@ -135,7 +136,10 @@ async function startIndependentWorker(workerId) {
     phone: dashboardActions.normalizeValidPeruPhone(contact.phone),
     note: contact.note || "", list: assignment.listName
   }));
-  const data = await dashboardActions.postCampaignAction(`/workers/${encodeURIComponent(workerId)}/start-independent`, { contacts });
+  const data = await dashboardActions.postCampaignAction(`/workers/${encodeURIComponent(workerId)}/start-independent`, {
+    listName: assignment.listName,
+    contacts
+  });
   if (data) setStatus(data.dispatched ? "Llamada independiente iniciada." : "Este teléfono no tiene contactos pendientes.", true);
 }
 
