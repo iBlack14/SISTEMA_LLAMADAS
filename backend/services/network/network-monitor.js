@@ -9,7 +9,7 @@ const displayState = state => state === "in_call" ? "in_call" : activeStates.has
 const timestamp = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
 const iso = value => value ? new Date(value).toISOString() : null;
 const isTest = id => /^(android-test-|TEST-|SIM-)/.test(id);
-const DISPLAY_ID_PATTERN = /^[1-9]\d{0,5}$/;
+const DISPLAY_ID_PATTERN = /^(?:[1-3]|otro)$/i;
 const EMPTY_METRICS = summarizeAttempts([]);
 const EMPTY_HISTORY_VERSION = createHash("sha256").update("[]").digest("hex").slice(0, 24);
 
@@ -107,35 +107,36 @@ export class NetworkMonitor {
   async persistDisplayId(deviceId, displayId) {
     const id = String(deviceId || "").trim();
     if (!id) throw Object.assign(new Error("Dispositivo no válido."), { status: 400 });
-    if (!this.pool?.query) throw Object.assign(new Error("La base de datos no admite IDs manuales."), { status: 503 });
+    if (!this.pool?.query) throw Object.assign(new Error("La base de datos no admite asignaciones de equipo."), { status: 503 });
     const next = String(displayId ?? "").trim();
     if (next && !DISPLAY_ID_PATTERN.test(next)) {
-      throw Object.assign(new Error("El ID manual debe ser un número del 1 al 999999, sin espacios ni símbolos."), { status: 400 });
+      throw Object.assign(new Error("Selecciona Equipo 1, Equipo 2, Equipo 3 u Otro."), { status: 400 });
     }
+    const normalizedNext = next.toLowerCase();
     await this.syncRegistry(this.candidates());
     const row = this.registry.find(item => item.device_id === id);
     if (!row) throw Object.assign(new Error("El dispositivo no está vinculado."), { status: 404 });
-    if (next) {
+    if (normalizedNext) {
       const [duplicates] = await this.pool.query(
         "SELECT device_id FROM admin_network_devices WHERE display_id = ? AND device_id <> ? LIMIT 1",
-        [next, id]
+        [normalizedNext, id]
       );
       if (duplicates.length) {
-        throw Object.assign(new Error("Ese ID ya está asignado a otro dispositivo."), { status: 409 });
+        throw Object.assign(new Error("Ese equipo ya está asignado a otro dispositivo."), { status: 409 });
       }
     }
     try {
       await this.pool.query(
         "UPDATE admin_network_devices SET display_id = ? WHERE device_id = ?",
-        [next || null, id]
+        [normalizedNext || null, id]
       );
     } catch (error) {
       if (error.code === "ER_DUP_ENTRY") {
-        throw Object.assign(new Error("Ese ID ya está asignado a otro dispositivo."), { status: 409 });
+        throw Object.assign(new Error("Ese equipo ya está asignado a otro dispositivo."), { status: 409 });
       }
       throw error;
     }
-    row.display_id = next || null;
+    row.display_id = normalizedNext || null;
     return await this.buildSnapshot(new Set());
   }
 

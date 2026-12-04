@@ -29,36 +29,28 @@ function clearNotices() {
   setError("");
 }
 
-function stateTone(state) {
-  return state === "En llamada" ? "active"
-    : state === "Marcando" ? "dialing"
-      : state === "Disponible" ? "ready"
-        : state === "Desconectado" ? "offline" : "unknown";
-}
-
 function deviceRow(item) {
   const linked = Boolean(item.deviceId);
-  const displayId = item.displayId || "";
+  const displayId = String(item.displayId || "").toLowerCase();
   const equipmentNumber = String(item.number).padStart(2, "0");
   const label = item.name || "Sin nombre";
   return `<tr data-device-id="${esc(item.deviceId || "")}" data-equipment-number="${esc(item.number)}">
-    <td><strong>Equipo ${equipmentNumber}</strong></td>
     <td>${esc(label)}</td>
     <td><code title="${esc(item.deviceId || "")}">${linked ? esc(shortDeviceId(item.deviceId)) : "—"}</code></td>
-    <td>${linked ? `<form class="device-id-form">
-      <input type="text" name="displayId" value="${esc(displayId)}" placeholder="Ej. 1" maxlength="6"
-        pattern="[1-9][0-9]{0,5}" inputmode="numeric" autocomplete="off" spellcheck="false"
-        aria-label="ID manual del equipo ${equipmentNumber}">
-      <button class="button secondary" type="submit">Guardar</button>
-      <small>Número del 1 al 999999 (ej. 1 o 2). Vacío = sin ID manual</small>
+    <td>${linked ? `<form class="device-team-form">
+      <select name="team" aria-label="Equipo asignado al dispositivo ${equipmentNumber}" required>
+        ${[1, 2, 3].map(number => `<option value="${number}" ${Number(displayId) === number ? "selected" : ""}>Equipo ${number}</option>`).join("")}
+        <option value="otro" ${displayId === "otro" ? "selected" : ""}>Otro</option>
+      </select>
+      <button class="button secondary" type="submit" disabled>Guardar</button>
     </form>` : '<span class="muted">Sin vincular</span>'}</td>
-    <td><span class="device-state" data-tone="${esc(stateTone(item.state))}">${esc(item.state || "Sin señal")}</span></td>
   </tr>`;
 }
 
 function render() {
   const allRows = Array.isArray(snapshot?.equipment) ? snapshot.equipment : [];
-  const rows = allRows.filter(item => Boolean(item.deviceId));
+  const rows = allRows.filter(item => Boolean(item.deviceId))
+    .sort((left, right) => teamOrder(left) - teamOrder(right) || Number(left.number) - Number(right.number));
   const count = $("devicesCount");
   if (count) count.textContent = `${rows.length} vinculado${rows.length === 1 ? "" : "s"}`;
   const loadingElement = $("devicesLoading");
@@ -68,6 +60,13 @@ function render() {
   const empty = $("devicesEmpty");
   const hasError = Boolean($("devicesError")?.textContent);
   if (empty) empty.hidden = loading || rows.length > 0 || hasError;
+}
+
+function teamOrder(item) {
+  const id = String(item.displayId || "").toLowerCase();
+  if (id === "otro") return 4;
+  const number = Number(id);
+  return number >= 1 && number <= 3 ? number : 5;
 }
 
 async function load() {
@@ -95,11 +94,11 @@ function focusDevice(deviceId) {
   requestAnimationFrame(() => {
     const row = [...($("devicesRows")?.querySelectorAll("tr[data-device-id]") || [])]
       .find(item => item.dataset.deviceId === deviceId);
-    row?.querySelector('input[name="displayId"]')?.focus({ preventScroll: true });
+    row?.querySelector('select[name="team"]')?.focus({ preventScroll: true });
   });
 }
 
-async function saveDeviceId(deviceId, displayId, button) {
+async function saveDeviceTeam(deviceId, displayId, button) {
   button.disabled = true;
   clearNotices();
   try {
@@ -109,13 +108,13 @@ async function saveDeviceId(deviceId, displayId, button) {
       body: JSON.stringify({ displayId })
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.ok) throw new Error(data.error || "No se pudo guardar el ID del dispositivo.");
+    if (!response.ok || !data.ok) throw new Error(data.error || "No se pudo guardar el equipo.");
     if (data.snapshot) snapshot = data.snapshot;
-    setMessage(displayId ? `ID "${displayId}" guardado.` : "ID manual eliminado.");
+    setMessage(`Equipo ${displayId === "otro" ? "Otro" : displayId} guardado.`);
     render();
     focusDevice(deviceId);
   } catch (error) {
-    setError(error.message || "No se pudo guardar el ID del dispositivo.");
+    setError(error.message || "No se pudo guardar el equipo.");
     render();
     focusDevice(deviceId);
   } finally {
@@ -127,15 +126,21 @@ function bindEvents() {
   $("devicesRefresh")?.addEventListener("click", () => load());
   $("devicesBackBtn")?.addEventListener("click", () => window.navigatePanel?.("network"));
   $("devicesRows")?.addEventListener("submit", event => {
-    const form = event.target.closest(".device-id-form");
+    const form = event.target.closest(".device-team-form");
     if (!form) return;
     event.preventDefault();
     const row = form.closest("tr[data-device-id]");
     const deviceId = row?.dataset.deviceId || "";
     if (!deviceId) return;
-    const input = form.elements.displayId;
+    const input = form.elements.team;
     const button = form.querySelector("button[type='submit']");
-    void saveDeviceId(deviceId, String(input?.value || "").trim(), button);
+    button.disabled = String(input?.value || "").toLowerCase() === String(snapshot?.equipment?.find(item => item.deviceId === deviceId)?.displayId || "").toLowerCase();
+    void saveDeviceTeam(deviceId, String(input?.value || "").trim(), button);
+  });
+  $("devicesRows")?.addEventListener("change", event => {
+    if (!event.target.matches('select[name="team"]')) return;
+    const button = event.target.form?.querySelector("button[type='submit']");
+    if (button) button.disabled = String(event.target.value) === String(snapshot?.equipment?.find(item => item.deviceId === event.target.closest("tr")?.dataset.deviceId)?.displayId || "");
   });
 }
 

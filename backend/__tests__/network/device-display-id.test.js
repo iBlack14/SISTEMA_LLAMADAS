@@ -44,7 +44,7 @@ function fixture() {
   return { monitor, duplicates, queries };
 }
 
-test("manual device ids persist and appear in the network snapshot", async () => {
+test("team assignments persist and appear in the network snapshot", async () => {
   const { monitor, queries } = fixture();
   const snapshot = await monitor.setDisplayId("phone-1", "1");
   assert.equal(snapshot.equipment[0].displayId, "1");
@@ -53,15 +53,18 @@ test("manual device ids persist and appear in the network snapshot", async () =>
   assert.ok(queries.some(entry => /UPDATE admin_network_devices SET display_id/.test(entry.sql)));
 });
 
-test("manual device ids are unique and valid", async () => {
+test("team assignments are unique and valid", async () => {
   const { monitor, duplicates } = fixture();
   duplicates.add("1");
   await assert.rejects(monitor.setDisplayId("phone-1", "1"), error => error.status === 409);
-  await assert.rejects(monitor.setDisplayId("phone-1", "con espacios"), error => error.status === 400);
+  await assert.rejects(monitor.setDisplayId("phone-1", "equipo 2"), error => error.status === 400);
   await assert.rejects(monitor.setDisplayId("phone-1", "A1"), error => error.status === 400);
   await assert.rejects(monitor.setDisplayId("phone-1", "0"), error => error.status === 400);
-  await assert.rejects(monitor.setDisplayId("phone-1", "01"), error => error.status === 400);
-  await assert.rejects(monitor.setDisplayId("phone-1", "1234567"), error => error.status === 400);
+  await assert.rejects(monitor.setDisplayId("phone-1", "4"), error => error.status === 400);
+  duplicates.add("otro");
+  await assert.rejects(monitor.setDisplayId("phone-1", "otro"), error => error.status === 409);
+  duplicates.clear();
+  assert.equal((await monitor.setDisplayId("phone-1", "OTRO")).equipment[0].displayId, "otro");
   await assert.rejects(monitor.setDisplayId("missing", "2"), error => error.status === 404);
 });
 

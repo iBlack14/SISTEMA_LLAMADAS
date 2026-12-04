@@ -468,18 +468,19 @@ runtime.app.patch("/api/network/devices/:deviceId", runtime.auth.requireAdmin, r
   if (!deviceId || deviceId.length > 191) {
     return res.status(400).json({ ok: false, error: "Dispositivo no válido." });
   }
-  if (displayId && !/^[1-9]\d{0,5}$/.test(displayId)) {
-    return res.status(400).json({ ok: false, error: "El ID manual debe ser un número del 1 al 999999, sin espacios ni símbolos." });
+  if (displayId && !/^(?:[1-3]|otro)$/i.test(displayId)) {
+    return res.status(400).json({ ok: false, error: "Selecciona Equipo 1, Equipo 2, Equipo 3 u Otro." });
   }
   try {
-    const snapshot = await runtime.network.setDisplayId(deviceId, displayId);
+    const normalizedDisplayId = displayId.toLowerCase();
+    const snapshot = await runtime.network.setDisplayId(deviceId, normalizedDisplayId);
     runtime.network.broadcast(snapshot);
     const code = runtime.network.candidates().get(deviceId)?.code;
     if (code) services.emitState(code);
     const equipment = snapshot.equipment.find(item => item.deviceId === deviceId) || null;
-    return res.json({ ok: true, deviceId, displayId: displayId || null, snapshot, equipment });
+    return res.json({ ok: true, deviceId, displayId: normalizedDisplayId || null, snapshot, equipment });
   } catch (error) {
-    return res.status(error.status || 503).json({ ok: false, error: error.message || "No se pudo guardar el ID del dispositivo." });
+    return res.status(error.status || 503).json({ ok: false, error: error.message || "No se pudo guardar el equipo." });
   }
 });
 
