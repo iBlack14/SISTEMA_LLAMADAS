@@ -6,6 +6,7 @@ import mysql from "mysql2/promise";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { collectCallAttempts, mergeAttempt, HISTORY_SCHEMA, writeCallAttempts } from "../services/calls/call-history.js";
 import { phoneKey } from "../services/campaigns/contact-book.js";
+import { detectWorkShift, isCurrentWorkShift } from "../services/campaigns/shift-manager.js";
 import { editBook } from "../services/contacts/edit-book.js";
 
 const parseJson = value => typeof value === "string" ? JSON.parse(value) : value;
@@ -520,9 +521,16 @@ this.env = env;
         // A pending local snapshot is an outbox and must be replayed, never discarded.
         chosen = this.pendingDatabase ? { ...remote, ...local } : sessions.length ? remote : local;
         loadSource = this.pendingDatabase ? "mysql+local-outbox" : sessions.length ? "mysql" : "mysql-empty";
+        const workShift = detectWorkShift();
         for (const [code, session] of Object.entries(chosen)) {
-          if (this.lazyLoading && Object.keys(session.campaign?.assignments || {}).length)
+          if (!this.lazyLoading) continue;
+          if (this.env.CALL_AUTO_RESUME_ENABLED !== "0" && session.campaign?.status === "running"
+              && isCurrentWorkShift(session, workShift)) {
+            // Restore the current queue before reconciling interrupted attempts.
+            await this.loadCampaignData(code, session);
+          } else if (Object.keys(session.campaign?.assignments || {}).length) {
             await this.loadInterruptedCampaignContacts(code, session);
+          }
         }
         const bookMetadata = new Map(bookMetadataRows.map(row => [row.session_code, {
           revision: Number(row.revision || 0), data: row.book_data == null ? null : parseJson(row.book_data)

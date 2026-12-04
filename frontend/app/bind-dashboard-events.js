@@ -252,7 +252,8 @@ function bindEvents() {
     }
     const independentButton = event.target.closest("button[data-independent-pairing-slot]");
     if (independentButton) {
-      if (independentButton.disabled) return;
+      // La recuperación corre en el servidor. Solo un clic real puede quitar una pausa.
+      if (independentButton.disabled || !event.isTrusted) return;
       const workerId = independentButton.dataset.workerId;
       const showStartFeedback = (message) => {
         const button = Array.from(refs.pairingSlotsEl.querySelectorAll("button[data-independent-pairing-slot]"))

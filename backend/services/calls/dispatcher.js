@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid";
-import { getShiftSnapshot } from "../campaigns/shift-manager.js";
+import { detectWorkShift, getShiftSnapshot, isCurrentWorkShift } from "../campaigns/shift-manager.js";
 import { logCampaignWaiting, logOperationalCall } from "../campaigns/operational-log.js";
 import { normalizeBook, withProgress, uncalledContacts, excludeCalledPending, excludeCalledPendingFromBlocks, addAttemptPhoneBlock, excludeBlockedPending, annualPhoneBlocks, phoneKey } from "../campaigns/contact-book.js";
 import {
@@ -8,6 +8,7 @@ import {
   startCampaign,
   pauseCampaign,
   resumeCampaign,
+  pickNextContact,
   assignNextContact,
   assignSpecificContact,
   ensureCampaignContact,
@@ -50,6 +51,10 @@ const DIAL_COMMAND_TTL_MS = Number(process.env.CALL_DIAL_COMMAND_TTL_MS || 30000
 const WATCHDOG_HEARTBEAT_MS = Number(process.env.CALL_WATCHDOG_HEARTBEAT_MS || 45000);
 const WATCHDOG_INCALL_CEILING_MS = Number(process.env.CALL_WATCHDOG_INCALL_CEILING_MS || 15 * 60 * 1000);
 let callWatchdogTimer = null;
+const AUTO_RESUME_DELAY_MS = 3000;
+let autoResumeTimer = null;
+let idleWorkers = new Map();
+const observedWorkerSockets = new WeakMap();
 
 function rememberConfirmedDial(key) {
   confirmedDialDeliveries.add(key);
@@ -334,6 +339,15 @@ function dispatchNextCampaignCallLegacy(code) {
   return next;
 }
 
+function canDispatchToWorker(session, worker, now) {
+  return !isWorkerPaused(session, worker.id)
+    // Android can keep reporting `ended` after hanging up.
+    && ["idle", "ended", "failed", "available"].includes(String(worker.callState || "idle"))
+    && !session.campaign.assignments?.[worker.id]
+    // The phone may still be on an unknown call after reconnecting.
+    && !(worker.blockDispatchUntil && now < worker.blockDispatchUntil);
+}
+
 function dispatchCampaignCalls(code, onlyWorkerId = "") {
   const dispatchStartedAt = Date.now();
   if (runtime.historyGate.blocked(code)) return [];
@@ -356,21 +370,14 @@ function dispatchCampaignCalls(code, onlyWorkerId = "") {
   const connectedWorkers = services.getConnectedPhoneWorkers(session);
   const workers = connectedWorkers.filter((worker) =>
     (!onlyWorkerId || worker.id === onlyWorkerId)
-    &&
-    !isWorkerPaused(session, worker.id)
-    // Android may keep `ended` as its last reported state after hanging up.
-    // That phone is available for a new outbound call.
-    && ["idle", "ended", "failed", "available"].includes(String(worker.callState || "idle"))
-    && !campaign.assignments?.[worker.id]
-    // Respect the settle window after a call_already_active rejection or a reconnect.
-    // The phone may still be on an unknown call; wait for it to self-report.
-    && !(worker.blockDispatchUntil && Date.now() < worker.blockDispatchUntil)
+    && canDispatchToWorker(session, worker, dispatchStartedAt)
   );
 
   const manualRetryIds = new Set((campaign.manualReportRetry?.contactIds || []).map(String));
   for (const worker of workers) {
     const next = assignNextContact(session, worker);
     if (!next) continue;
+    idleWorkers.delete(worker);
     // Preserve the old per-worker duplicate-phone guard without rescanning the
     // full campaign contact list O(workers * contacts) times in a batch.
     addAttemptPhoneBlock(calledBlocks, next.phone, next.lastAttemptAt);
@@ -510,6 +517,41 @@ function scanStuckCalls() {
   }
 }
 
+function observeWorkerStatus(worker) {
+  observedWorkerSockets.set(worker, worker.socketId);
+}
+
+function scanIdleCampaignWorkers(now = Date.now()) {
+  if (runtime.shuttingDown) return;
+  const previousIdleWorkers = idleWorkers;
+  idleWorkers = new Map();
+  const shift = detectWorkShift(new Date(now));
+  if (shift.type === "outside") return;
+
+  for (const [code, session] of runtime.sessions) {
+    const campaign = session.campaign;
+    if (campaign?.status !== "running" || !isCurrentWorkShift(session, shift)
+        || !campaign.contacts?.some(contact => ["pending", "retry_pending"].includes(contact.status))) continue;
+
+    for (const worker of services.getConnectedPhoneWorkers(session)) {
+      if (session.campaign.status !== "running" || !canDispatchToWorker(session, worker, now)
+          || observedWorkerSockets.get(worker) !== worker.socketId || worker.externalIncoming
+          || !pickNextContact(session, worker.id, { claimUnassigned: false })) continue;
+
+      const previous = previousIdleWorkers.get(worker);
+      const since = previous?.code === code && previous.campaign === session.campaign
+        && previous.socketId === worker.socketId ? previous.since : now;
+      idleWorkers.set(worker, { code, campaign: session.campaign, socketId: worker.socketId, since });
+      if (now - since < AUTO_RESUME_DELAY_MS || runtime.historyGate.hasPendingActivity(code, worker.id)) continue;
+
+      idleWorkers.delete(worker);
+      if (dispatchCampaignCalls(code, worker.id).length) {
+        console.info(`[CALL_AUTO_RESUME] session=${String(code).slice(-2)} worker=${String(worker.id).slice(-8)} idleMs=${now - since}`);
+      }
+    }
+  }
+}
+
 function startCallWatchdog() {
   if (callWatchdogTimer) return callWatchdogTimer;
   callWatchdogTimer = setInterval(() => {
@@ -518,6 +560,13 @@ function startCallWatchdog() {
     catch (error) { console.error("[WATCHDOG] error:", error.code || error.message || "WATCHDOG_FAILED"); }
   }, WATCHDOG_INTERVAL_MS);
   callWatchdogTimer.unref?.();
+  if (process.env.CALL_AUTO_RESUME_ENABLED !== "0") {
+    autoResumeTimer = setInterval(() => {
+      try { scanIdleCampaignWorkers(); }
+      catch (error) { console.error("[CALL_AUTO_RESUME] error:", error.code || error.message || "AUTO_RESUME_FAILED"); }
+    }, 500);
+    autoResumeTimer.unref?.();
+  }
   console.info(`[WATCHDOG] activo interval=${WATCHDOG_INTERVAL_MS}ms dialing=${WATCHDOG_DIALING_MS}ms heartbeat=${WATCHDOG_HEARTBEAT_MS}ms in_callCeiling=${WATCHDOG_INCALL_CEILING_MS}ms`);
   return callWatchdogTimer;
 }
@@ -525,6 +574,9 @@ function startCallWatchdog() {
 function stopCallWatchdog() {
   if (callWatchdogTimer) clearInterval(callWatchdogTimer);
   callWatchdogTimer = null;
+  if (autoResumeTimer) clearInterval(autoResumeTimer);
+  autoResumeTimer = null;
+  idleWorkers.clear();
 }
 
 function archiveCurrentCampaign(session) {
@@ -576,5 +628,5 @@ function archiveCurrentCampaign(session) {
     archive[index] = record;
   }
 }
-return { sendPersistedDial, dispatchNextCampaignCallLegacy, dispatchCampaignCalls, dispatchNextCampaignCall, archiveCurrentCampaign, acknowledgeDialReceipt, acknowledgeDialDelivery, resumeAssignedDial, startCallWatchdog, stopCallWatchdog, scanStuckCalls };
+return { sendPersistedDial, dispatchNextCampaignCallLegacy, dispatchCampaignCalls, dispatchNextCampaignCall, archiveCurrentCampaign, acknowledgeDialReceipt, acknowledgeDialDelivery, resumeAssignedDial, startCallWatchdog, stopCallWatchdog, scanStuckCalls, scanIdleCampaignWorkers, observeWorkerStatus };
 }

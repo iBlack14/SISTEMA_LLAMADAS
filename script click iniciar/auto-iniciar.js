@@ -67,6 +67,8 @@
 
   const checkCards = () => {
     if (stopped) return;
+    const callsPanel = document.querySelector("#callsContent");
+    if (!callsPanel || callsPanel.hidden || !callsPanel.getClientRects().length) return;
     const now = Date.now();
     const cards = document.querySelectorAll(".call-equipment-card[data-slot-id]");
     const seen = new Set();

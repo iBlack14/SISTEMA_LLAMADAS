@@ -1,5 +1,6 @@
 import { runtimeIdentity, runtimeLockName, probeRuntime, waitForRuntime } from "../services/workspace/runtime-instance.js";
 import { startRecordingRetention } from "../services/calls/call-recordings.js";
+import { detectWorkShift, isCurrentWorkShift } from "../services/campaigns/shift-manager.js";
 import {
   ensureCampaign,
   getCampaignSnapshot,
@@ -90,10 +91,15 @@ async function bootstrap() {
   bootStep("Monitor de red inicializado", stepStartedAt);
   // Socket IDs and live calls cannot survive a backend restart. Return every
   // interrupted assignment to the retry queue so campaigns never stay stuck.
+  const workShift = detectWorkShift();
   for (const [code, loadedSession] of runtime.sessions.entries()) {
     const session = services.normalizeSessionShape(loadedSession);
     runtime.sessions.set(code, session);
     const campaign = ensureCampaign(session);
+    if (process.env.CALL_AUTO_RESUME_ENABLED !== "0" && campaign.status === "running"
+        && isCurrentWorkShift(session, workShift) && campaign.contacts.length) {
+      await services.ensureContactBook(code);
+    }
     for (const workerId of Object.keys(campaign.assignments || {})) {
       skipActiveContact(session, workerId);
     }

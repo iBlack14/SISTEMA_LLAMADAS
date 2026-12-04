@@ -395,7 +395,7 @@ export function getContactByWorker(session, workerId) {
   return assignment ? getContactById(session, assignment.contactId) : null;
 }
 
-export function pickNextContact(session, workerId = "") {
+export function pickNextContact(session, workerId = "", { claimUnassigned = true } = {}) {
   const campaign = ensureCampaign(session);
   const normalizedWorkerId = String(workerId || "").trim();
   const workerSlot = normalizedWorkerId
@@ -444,6 +444,7 @@ export function pickNextContact(session, workerId = "") {
       !contact.targetWorkerId && listFilter(contact) && ["pending", "retry_pending"].includes(contact.status)
     );
     if (unclaimed) {
+      if (!claimUnassigned) return unclaimed;
       const nextList = unclaimed.list;
       campaign.contacts.forEach((contact) => {
         if (!contact.targetWorkerId && contact.list === nextList) contact.targetWorkerId = normalizedWorkerId;
