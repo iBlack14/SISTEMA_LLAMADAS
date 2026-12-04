@@ -9,7 +9,7 @@ const displayState = state => state === "in_call" ? "in_call" : activeStates.has
 const timestamp = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
 const iso = value => value ? new Date(value).toISOString() : null;
 const isTest = id => /^(android-test-|TEST-|SIM-)/.test(id);
-const DISPLAY_ID_PATTERN = /^(?:[1-3]|otro)$/i;
+const DISPLAY_ID_PATTERN = /^[1-9]\d{0,5}$/;
 const EMPTY_METRICS = summarizeAttempts([]);
 const EMPTY_HISTORY_VERSION = createHash("sha256").update("[]").digest("hex").slice(0, 24);
 
@@ -110,9 +110,9 @@ export class NetworkMonitor {
     if (!this.pool?.query) throw Object.assign(new Error("La base de datos no admite asignaciones de equipo."), { status: 503 });
     const next = String(displayId ?? "").trim();
     if (next && !DISPLAY_ID_PATTERN.test(next)) {
-      throw Object.assign(new Error("Selecciona Equipo 1, Equipo 2, Equipo 3 u Otro."), { status: 400 });
+      throw Object.assign(new Error("El número de equipo debe ser un número entero entre 1 y 999999."), { status: 400 });
     }
-    const normalizedNext = next.toLowerCase();
+    const normalizedNext = next;
     await this.syncRegistry(this.candidates());
     const row = this.registry.find(item => item.device_id === id);
     if (!row) throw Object.assign(new Error("El dispositivo no está vinculado."), { status: 404 });

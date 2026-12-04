@@ -2873,8 +2873,8 @@ footer {
   flex-wrap: wrap;
 }
 
-.device-team-form select {
-  width: 110px;
+.device-team-form input {
+  width: min(220px, 100%);
   min-height: 38px;
   padding: 8px 10px;
   color: #fff;
@@ -2885,7 +2885,7 @@ footer {
   font-size: 14px;
 }
 
-.device-team-form select:focus {
+.device-team-form input:focus {
   border-color: #ff70dc;
   box-shadow: 0 0 0 3px rgba(255, 112, 220, .18);
   outline: none;
@@ -2896,6 +2896,21 @@ footer {
   padding: 7px 12px;
   font-size: 12px;
 }
+
+.device-team-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 11px;
+  border: 1px solid rgba(63, 167, 255, .55);
+  border-radius: 999px;
+  color: #bfe5ff;
+  background: rgba(20, 125, 205, .24);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.device-team-label[hidden] { display: none; }
 
 .device-state {
   display: inline-flex;

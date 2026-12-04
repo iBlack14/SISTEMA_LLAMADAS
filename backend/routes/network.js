@@ -468,11 +468,11 @@ runtime.app.patch("/api/network/devices/:deviceId", runtime.auth.requireAdmin, r
   if (!deviceId || deviceId.length > 191) {
     return res.status(400).json({ ok: false, error: "Dispositivo no válido." });
   }
-  if (displayId && !/^(?:[1-3]|otro)$/i.test(displayId)) {
-    return res.status(400).json({ ok: false, error: "Selecciona Equipo 1, Equipo 2, Equipo 3 u Otro." });
+  if (displayId && !/^[1-9]\d{0,5}$/.test(displayId)) {
+    return res.status(400).json({ ok: false, error: "El número de equipo debe ser un número entero entre 1 y 999999." });
   }
   try {
-    const normalizedDisplayId = displayId.toLowerCase();
+    const normalizedDisplayId = displayId;
     const snapshot = await runtime.network.setDisplayId(deviceId, normalizedDisplayId);
     runtime.network.broadcast(snapshot);
     const code = runtime.network.candidates().get(deviceId)?.code;
