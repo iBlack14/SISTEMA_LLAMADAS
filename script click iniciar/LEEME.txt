@@ -1,0 +1,18 @@
+AUTO-INICIAR EQUIPO — USO LOCAL
+
+1. Abre el panel de Llamadas y deja visible la tarjeta del equipo.
+2. Abre la consola del navegador, pega el contenido de auto-iniciar.js y ejecútalo.
+3. Si una tarjeta cambia a “Detenido”, el script espera 3 segundos y hace un solo clic
+   en “Iniciar”, siempre que el celular siga conectado y el botón esté habilitado.
+4. Si pulsas “Detener” manualmente, el script recuerda esa pausa y no reinicia ese equipo.
+   Un clic manual en “Iniciar” quita la pausa manual.
+5. Si el script se inicia cuando el equipo ya está detenido, no lo inicia automáticamente:
+   espera a ver primero otro estado para no ignorar una pausa intencional.
+6. Para parar la vigilancia en esa pestaña, ejecuta:
+   __voipAutoIniciar.stop()
+
+Notas:
+- Es un script local; no cambia el código del dashboard ni del backend y no se ejecuta
+  hasta que lo pegues manualmente en la consola.
+- La pausa manual se comparte entre pestañas del mismo navegador y sitio mediante localStorage.
+- Si la tarjeta deja de aparecer en la página, se elimina su estado temporal de vigilancia.
