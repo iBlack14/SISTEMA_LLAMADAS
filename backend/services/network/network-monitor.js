@@ -98,6 +98,13 @@ export class NetworkMonitor {
     return String(row?.display_id || "").trim();
   }
 
+  positionFor(deviceId) {
+    const id = String(deviceId || "").trim();
+    if (!id) return "";
+    const row = this.registry.find(item => item.device_id === id);
+    return row ? String(row.position || "").padStart(2, "0") : "";
+  }
+
   setDisplayId(deviceId, displayId) {
     const operation = this.chain.then(() => this.persistDisplayId(deviceId, displayId));
     this.chain = operation.catch(() => {});

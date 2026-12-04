@@ -147,7 +147,7 @@ function renderDetails() {
       ["BUZONES", report.voicemail ?? report.rows.filter(isVoicemailAttempt).length, '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 13h4l2 3h6l2-3h4"/></svg>'],
       ["INOPERABLES", report.inoperable ?? report.rows.filter(isInoperableAttempt).length, '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 10 18H2L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg>'],
       ["PENDIENTES", report.pending, '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'],
-      ["TELÉFONOS USADOS", equipmentCount || "—", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 5h6m-5 14h4"/></svg>'],
+      ["CELULARES ASIGNADOS", equipmentCount || "—", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 5h6m-5 14h4"/></svg>'],
       ["CONTACTOS DEL REPORTE", report.numbers, '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 6 21M18 3l-2 18M3 9h18M2 15h18"/></svg>']
     ];
 
@@ -816,7 +816,7 @@ function renderDetails() {
     reportState.$("reportDetails").querySelectorAll(".report-metric[data-metric]").forEach(card => {
       card.addEventListener("click", () => {
         const metric = card.dataset.metric || "";
-        if (metric === "TELÉFONOS USADOS") {
+        if (metric === "CELULARES ASIGNADOS") {
           reportState.showingDetailedReport = true;
           reportState.detailedPage = 0;
           renderDetailedReport();
@@ -1027,7 +1027,7 @@ function renderDetails() {
               const metrics = [
                 ["RUBRO:", report.rubro],
                 ["FECHA:", formatReportDate(report.date)],
-                ["TELÉFONOS USADOS:", equipmentCount || "—"],
+                ["CELULARES ASIGNADOS:", equipmentCount || "—"],
                 ["CONTACTOS DEL REPORTE:", report.numbers],
                 ["LLAMADAS TOTALES:", totalCalls],
                 ["CONTESTADAS:", report.answered ?? resultCounts.answered],

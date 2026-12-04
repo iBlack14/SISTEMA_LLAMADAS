@@ -1,13 +1,13 @@
 import { phoneKey } from "../campaigns/contact-book.js";
 
-function deviceLabel(name, displayId = "") {
+function deviceLabel(name, equipmentNumber = "") {
   const label = String(name || "").trim();
-  const manualId = String(displayId || "").trim();
-  if (manualId) return `${label || "Equipo"} · ID ${manualId}`;
+  const number = String(equipmentNumber || "").trim();
+  if (number) return `${label || "Equipo"} - ${number.padStart(2, "0")}`;
   return label;
 }
 
-export function hydrateReportDetails(record, session, knownAttempts = new Map(), displayIdFor = () => "") {
+export function hydrateReportDetails(record, session, knownAttempts = new Map(), equipmentNumberFor = () => "") {
   const workers = new Map((session.phoneWorkers || []).map(worker => [String(worker.id), worker]));
   // Las cabeceras de turno son ligeras: bastan para etiquetar los intentos
   // históricos sin cargar todos los reportes de cada turno.
@@ -29,7 +29,7 @@ export function hydrateReportDetails(record, session, knownAttempts = new Map(),
     const workerName = String(attempt.workerName || saved.workerName || workers.get(workerId)?.name || "").trim();
     return {
       ...saved, ...attempt, workerId,
-      workerName: deviceLabel(workerName, displayIdFor(workerId)),
+      workerName: deviceLabel(workerName, equipmentNumberFor(workerId)),
       shiftLabel: attempt.shiftLabel || saved.shiftLabel || shiftLabelFor(attempt.startedAt)
     };
   });
@@ -50,7 +50,7 @@ export function hydrateReportDetails(record, session, knownAttempts = new Map(),
     return {
       ...contact,
       workerId,
-      workerName: call?.workerName || deviceLabel(workerName, displayIdFor(workerId)),
+      workerName: call?.workerName || deviceLabel(workerName, equipmentNumberFor(workerId)),
       attemptId: call?.attemptId || contact.attemptId || "",
       attemptNumber: call?.attemptNumber || contact.attemptNumber || null,
       shiftLabel: call?.shiftLabel || contact.shiftLabel || "",

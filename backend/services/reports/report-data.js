@@ -30,10 +30,10 @@ function reportData(session, date, context = createReportContext()) {
     : record => !date || record.date === date;
 
   return (session.reportArchive || [])
-    .filter(matchesDate)
-    .flatMap(splitReportByList)
-     .map(record => hydrateReportDetails(record, session, knownAttempts,
-       workerId => runtime.network?.displayIdFor?.(workerId) || ""))
+      .filter(matchesDate)
+      .flatMap(splitReportByList)
+      .map(record => hydrateReportDetails(record, session, knownAttempts,
+        workerId => runtime.network?.positionFor?.(workerId) || ""))
     .map(r => {
       const last = new Map();
 

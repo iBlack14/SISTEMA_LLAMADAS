@@ -1641,7 +1641,7 @@ body .panel #annualReport .report-metric[data-metric="BUZONES"] .report-metric-i
 body .panel #annualReport .report-metric[data-metric="INOPERABLES"] .report-metric-icon { color: #ef4444 !important; border-color: rgba(239, 68, 68, .25); background: rgba(239, 68, 68, .09); }
 body .panel #annualReport .report-metric[data-metric="PENDIENTES"] .report-metric-icon { color: #f59e0b !important; border-color: rgba(245, 158, 11, .25); background: rgba(245, 158, 11, .09); }
 body .panel #annualReport .report-metric[data-metric="LLAMADAS TOTALES"] .report-metric-icon,
-body .panel #annualReport .report-metric[data-metric="TELÉFONOS USADOS"] .report-metric-icon,
+body .panel #annualReport .report-metric[data-metric="CELULARES ASIGNADOS"] .report-metric-icon,
 body .panel #annualReport .report-metric[data-metric="CONTACTOS DEL REPORTE"] .report-metric-icon { color: #60a5fa !important; border-color: rgba(59, 130, 246, .25); background: rgba(59, 130, 246, .09); }
 
 body .panel #annualReport .report-content-panel {
