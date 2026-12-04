@@ -620,6 +620,7 @@ runtime.app.post("/api/network/equipment/:number/position", runtime.auth.require
       return res.status(409).json({ ok: false, error: "El equipo cambió desde que se cargó la página. Actualízala e inténtalo de nuevo." });
     }
     const snapshot = await runtime.network.movePosition(fromNumber, toNumber, deviceId);
+    runtime.network.broadcast(snapshot);
     res.json({ ok: true, snapshot });
   } catch (error) {
     res.status(400).json({ ok: false, error: error.message || "No se pudo cambiar la posición del equipo." });

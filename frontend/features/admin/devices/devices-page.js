@@ -31,17 +31,16 @@ function clearNotices() {
 
 function deviceRow(item) {
   const linked = Boolean(item.deviceId);
-  const displayId = String(item.number || "");
-  const equipmentNumber = String(item.number).padStart(2, "0");
+  const equipmentNumber = String(item.number || "");
+  const equipmentLabel = equipmentNumber.padStart(2, "0");
   const label = item.name || "Sin nombre";
   return `<tr data-device-id="${esc(item.deviceId || "")}" data-equipment-number="${esc(item.number)}">
     <td>${esc(label)}</td>
     <td><code title="${esc(item.deviceId || "")}">${linked ? esc(shortDeviceId(item.deviceId)) : "—"}</code></td>
     <td>${linked ? `<form class="device-team-form">
-      <span class="device-team-label" ${item.displayId ? "" : "hidden"}>${esc(displayId)}</span>
-      <input type="number" name="team" value="${esc(displayId)}" placeholder="N.º" min="1" max="999999"
-        step="1" inputmode="numeric" aria-label="Número de equipo para el dispositivo ${equipmentNumber}" autocomplete="off">
-      <button class="button secondary" type="submit" ${displayId ? "hidden" : ""}>Guardar</button>
+      <input type="number" name="team" value="${esc(equipmentNumber)}" placeholder="N.º" min="1" max="255"
+        step="1" inputmode="numeric" aria-label="Número de equipo para el dispositivo ${equipmentLabel}" autocomplete="off">
+      <button class="button secondary" type="submit" hidden>Guardar</button>
     </form>` : '<span class="muted">Sin vincular</span>'}</td>
   </tr>`;
 }
@@ -88,27 +87,25 @@ function focusDevice(deviceId) {
   requestAnimationFrame(() => {
     const row = [...($("devicesRows")?.querySelectorAll("tr[data-device-id]") || [])]
       .find(item => item.dataset.deviceId === deviceId);
-    const label = row?.querySelector(".device-team-label");
     const input = row?.querySelector('input[name="team"]');
-    if (label && input) { input.hidden = !label.hidden; label.hidden = false; }
-    if (input && !input.hidden) { input.focus({ preventScroll: true }); input.select(); }
+    if (input) { input.focus({ preventScroll: true }); input.select(); }
   });
 }
 
-async function saveDeviceTeam(deviceId, displayId, button) {
+async function saveDeviceTeam(deviceId, equipmentNumber, button) {
   button.disabled = true;
   clearNotices();
   try {
     const current = snapshot?.equipment?.find(item => item.deviceId === deviceId);
     const response = await apiFetch(`/api/network/equipment/${current?.number}/position`, {
-      method: "PATCH",
+      method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ number: Number(displayId), deviceId })
+      body: JSON.stringify({ number: Number(equipmentNumber), deviceId })
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.ok) throw new Error(data.error || "No se pudo guardar el equipo.");
     if (data.snapshot) snapshot = data.snapshot;
-    setMessage(`Equipo ${displayId} guardado.`);
+    setMessage(`Equipo ${equipmentNumber} guardado y orden actualizado.`);
     render();
     focusDevice(deviceId);
   } catch (error) {
@@ -133,7 +130,11 @@ function bindEvents() {
     const input = form.elements.team;
     const button = form.querySelector("button[type='submit']");
     const next = String(input?.value || "").trim();
-    if (!/^\d{1,6}$/.test(next) || Number(next) < 1) { setError("Escribe un número de equipo entre 1 y 999999."); input?.focus(); return; }
+    if (!/^\d{1,3}$/.test(next) || Number(next) < 1 || Number(next) > 255) {
+      setError("Escribe un número de equipo entre 1 y 255.");
+      input?.focus();
+      return;
+    }
     void saveDeviceTeam(deviceId, next, button);
   });
   $("devicesRows")?.addEventListener("input", event => {
@@ -142,16 +143,6 @@ function bindEvents() {
     const saved = String(snapshot?.equipment?.find(item => item.deviceId === row?.dataset.deviceId)?.number || "").trim();
     const button = event.target.form?.querySelector("button[type='submit']");
     if (button) button.hidden = String(event.target.value || "").trim() === saved;
-    const label = row?.querySelector(".device-team-label");
-    if (label) label.hidden = true;
-  });
-  $("devicesRows")?.addEventListener("focusin", event => {
-    if (!event.target.matches('input[name="team"]')) return;
-    const row = event.target.closest("tr");
-    const label = row?.querySelector(".device-team-label");
-    if (label) label.hidden = true;
-    const button = event.target.form?.querySelector("button[type='submit']");
-    if (button) button.hidden = String(event.target.value || "").trim() === String(snapshot?.equipment?.find(item => item.deviceId === row?.dataset.deviceId)?.number || "").trim();
   });
 }
 
