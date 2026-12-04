@@ -10,6 +10,7 @@ let reconnectingAll = false;
 let equipmentPage = 0;
 let equipmentLive = false;
 let orderedEquipmentSnapshot = [];
+let allEquipmentSnapshot = [];
 const EQUIPMENT_PAGE_SIZE = 10;
 // El monitor publica cada 30 s (NETWORK_MONITOR_INTERVAL_MS). Un umbral de 6 s
 // marcaba "Sin conexión" entre publicaciones aunque el socket estuviera sano.
@@ -435,8 +436,8 @@ function applyFilters() {
   $("emptyResults").hidden = visible > 0 || !snapshot;
 }
 function updateFilterCounts() {
-  const counts = {all: orderedEquipmentSnapshot.length};
-  for (const item of orderedEquipmentSnapshot) {
+  const counts = {all: allEquipmentSnapshot.length};
+  for (const item of allEquipmentSnapshot) {
     const state = displayState(item, equipmentLive);
     counts[state] = (counts[state] || 0) + 1;
   }
@@ -464,10 +465,19 @@ function render() {
   $("downloadLog").disabled = false;
   const counts = {"En llamada": 0, "Marcando": 0, "Disponible": 0, "Desconectado": 0, "Sin equipo": 0, "Sin señal de estado": 0};
   const disconnected = [];
-  orderedEquipmentSnapshot = [...snapshot.equipment].sort((left, right) =>
+  allEquipmentSnapshot = [...snapshot.equipment].sort((left, right) =>
     equipmentOrder(left) - equipmentOrder(right) || left.number - right.number
   );
-  for (const item of orderedEquipmentSnapshot) {
+  // Primero equipos registrados (conectados o desconectados), por número;
+  // después las posiciones vacías, también por número y conservando sus huecos.
+  const assignedEquipment = allEquipmentSnapshot.filter(item => displayState(item, live) !== "Sin equipo");
+  const emptyPositions = allEquipmentSnapshot.filter(item => displayState(item, live) === "Sin equipo");
+  orderedEquipmentSnapshot = filterState === "Sin equipo"
+    ? emptyPositions
+    : filterState === "all"
+      ? [...assignedEquipment, ...emptyPositions]
+      : assignedEquipment;
+  for (const item of allEquipmentSnapshot) {
     const state = displayState(item, live);
     counts[state]++;
     if (state === "Desconectado") disconnected.push(item);
