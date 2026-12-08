@@ -137,7 +137,11 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
             .firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
             ?: throw IllegalStateException("No se encontró la salida telefónica")
         stopUplink()
-        val player = MediaPlayer()
+        val player = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaPlayer(shellContext)
+        } else {
+            MediaPlayer()
+        }
         try {
             player.setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
