@@ -5,8 +5,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.media.AudioFormat
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.MediaPlayer
 import android.os.Binder
 import android.os.Build
 import android.os.Parcel
@@ -34,6 +38,8 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
         const val DESCRIPTOR = "com.voipvc.bridge.DownlinkCapture"
         const val OPEN = FIRST_CALL_TRANSACTION
         const val STOP = FIRST_CALL_TRANSACTION + 1
+        const val PLAY_UPLINK = FIRST_CALL_TRANSACTION + 2
+        const val STOP_UPLINK = FIRST_CALL_TRANSACTION + 3
         private const val DESTROY = 16777115
 
         private fun systemContext(): Context {
@@ -45,6 +51,7 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
     private val running = AtomicBoolean(false)
     private var recorder: AudioRecord? = null
     private var output: ParcelFileDescriptor? = null
+    private var uplinkPlayer: MediaPlayer? = null
 
     private fun enforceOwner() {
         val uid = getCallingUid()
@@ -66,6 +73,7 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
         if (code == DESTROY) {
             if (getCallingUid() !in setOf(0, 2000)) enforceOwner()
             stopCapture()
+            stopUplink()
             reply?.writeNoException()
             Thread { Thread.sleep(100); kotlin.system.exitProcess(0) }.start()
             return true
@@ -92,7 +100,91 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
                 reply?.writeNoException()
                 true
             }
+            PLAY_UPLINK -> {
+                val fd = data.readFileDescriptor() ?: throw IllegalArgumentException("Audio ausente")
+                val offset = data.readLong()
+                val length = data.readLong()
+                val identity = clearCallingIdentity()
+                try {
+                    val routed = playUplink(fd, offset, length)
+                    reply?.writeNoException()
+                    reply?.writeInt(if (routed) 1 else 0)
+                } finally {
+                    fd.close()
+                    restoreCallingIdentity(identity)
+                }
+                true
+            }
+            STOP_UPLINK -> {
+                val identity = clearCallingIdentity()
+                try { stopUplink() } finally { restoreCallingIdentity(identity) }
+                reply?.writeNoException()
+                true
+            }
             else -> super.onTransact(code, data, reply, flags)
+        }
+    }
+
+    @Synchronized
+    private fun playUplink(fd: ParcelFileDescriptor, offset: Long, length: Long): Boolean {
+        check(length > 0) { "Audio de saludo vacío" }
+        val shellContext = shellContext()
+        val telecom = TelecomManager::class.java.getConstructor(Context::class.java)
+            .newInstance(shellContext)
+        check(telecom.isInCall) { "No hay llamada celular activa" }
+        val manager = shellContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val telephony = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
+            ?: throw IllegalStateException("No se encontró la salida telefónica")
+        stopUplink()
+        val player = MediaPlayer()
+        try {
+            player.setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            player.setDataSource(fd.fileDescriptor, offset, length)
+            check(player.setPreferredDevice(telephony)) { "Android rechazó la ruta telefónica" }
+            player.setOnCompletionListener { completed ->
+                synchronized(this) {
+                    if (uplinkPlayer === completed) {
+                        uplinkPlayer = null
+                        completed.release()
+                    }
+                }
+            }
+            player.prepare()
+            uplinkPlayer = player
+            player.start()
+            Thread.sleep(250)
+            val routed = player.routedDevice?.type == AudioDeviceInfo.TYPE_TELEPHONY
+            if (!routed) {
+                Log.w("BuzonCapture", "Greeting was not routed to telephony uplink")
+                stopUplink()
+            }
+            return routed
+        } catch (error: Exception) {
+            if (uplinkPlayer === player) uplinkPlayer = null
+            player.release()
+            throw error
+        }
+    }
+
+    @Synchronized
+    private fun stopUplink() {
+        val player = uplinkPlayer
+        uplinkPlayer = null
+        try { player?.release() } catch (_: Exception) {}
+    }
+
+    private fun shellContext(): Context {
+        val shellBase = context.createPackageContext("com.android.shell", 0)
+        return object : ContextWrapper(shellBase) {
+            override fun getPackageName(): String = "com.android.shell"
+            override fun getApplicationContext(): Context = this
+            override fun getOpPackageName(): String = "com.android.shell"
+            @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+            override fun getAttributionSource(): AttributionSource =
+                AttributionSource.Builder(Process.myUid()).setPackageName("com.android.shell").build()
         }
     }
 
@@ -101,16 +193,7 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             throw IllegalStateException("La captura de buzón requiere Android 12 o superior")
         }
-        val shellBase = context.createPackageContext("com.android.shell", 0)
-        // Keep the real shell UID/package through application-context substitution.
-        val shellContext = object : ContextWrapper(shellBase) {
-            override fun getPackageName(): String = "com.android.shell"
-            override fun getApplicationContext(): Context = this
-            override fun getOpPackageName(): String = "com.android.shell"
-            @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
-            override fun getAttributionSource(): AttributionSource =
-                AttributionSource.Builder(Process.myUid()).setPackageName("com.android.shell").build()
-        }
+        val shellContext = shellContext()
         // UserServices run outside an APK process. The cached system manager uses
         // package android; construct one with the actual shell context instead.
         // Fail closed if this platform constructor or call-state query is unavailable.

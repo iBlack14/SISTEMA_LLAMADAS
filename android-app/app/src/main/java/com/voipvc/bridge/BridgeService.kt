@@ -117,7 +117,6 @@ class BridgeService : Service() {
     // Audio
     private var audioRecord : AudioRecord? = null
     private var audioTrack  : AudioTrack?  = null
-    private var answeredCallPlayer: MediaPlayer? = null
     private var greetingCallId = ""
     private val isStreaming  = AtomicBoolean(false)
     private val isPlaying    = AtomicBoolean(false)
@@ -1357,33 +1356,20 @@ class BridgeService : Service() {
     // ── AUDIO BRIDGE (no root required) ──────────────────────────────────────
 
     private fun playAnsweredCallAudio() {
-        stopAnsweredCallAudio()
-        try {
-            val attributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-            val player = MediaPlayer.create(this, R.raw.holaprueba, attributes, 0)
-                ?: throw IllegalStateException("No se pudo abrir Holaprueba.mp3")
-            answeredCallPlayer = player
-            player.setOnCompletionListener { completed ->
-                if (answeredCallPlayer === completed) answeredCallPlayer = null
-                completed.release()
+        val commandId = activeCommandId
+        val callId = activeCallId
+        emitCallTrace("greeting_requested", commandId, callId)
+        VoicemailDetector.playGreeting { routed, reason ->
+            emitCallTrace(if (routed) "greeting_routed" else "greeting_failed", commandId, callId, reason)
+            if (!routed && activeCallId == callId && lastCallState == "in_call") {
+                setStatus("⚠️ Android no envió el saludo a la llamada ($reason)")
             }
-            player.start()
-            Log.i(TAG, "Greeting audio started for call=${activeCallId.takeLast(8)}")
-        } catch (error: Exception) {
-            stopAnsweredCallAudio()
-            Log.e(TAG, "Could not play greeting audio", error)
-            setStatus("⚠️ No se pudo reproducir el audio de saludo")
         }
+        Log.i(TAG, "Greeting uplink requested for call=${activeCallId.takeLast(8)}")
     }
 
     private fun stopAnsweredCallAudio() {
-        answeredCallPlayer?.let { player ->
-            answeredCallPlayer = null
-            try { player.release() } catch (_: Exception) {}
-        }
+        VoicemailDetector.stopGreeting()
     }
 
     /**

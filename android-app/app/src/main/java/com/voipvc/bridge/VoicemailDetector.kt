@@ -21,7 +21,9 @@ object VoicemailDetector {
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
     private val decoder = Executors.newSingleThreadExecutor { r -> Thread(r, "buzon-recognition") }
+    private val greetingWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "saludo-telefonico") }
     private val generation = AtomicLong()
+    private val greetingGeneration = AtomicLong()
     @Volatile private var remote: IBinder? = null
     @Volatile private var model: Model? = null
     @Volatile private var input: InputStream? = null
@@ -53,6 +55,9 @@ object VoicemailDetector {
     /** La grabación pidió el downlink y hay que mantenerlo aunque no se detecte buzón. */
     @Volatile private var captureRequested = false
     @Volatile private var captureOnlyQueued = false
+    @Volatile private var greetingRequested = false
+    @Volatile private var greetingScheduled = false
+    @Volatile private var greetingResult: ((Boolean, String) -> Unit)? = null
 
     private fun shizukuAuthorized(): Boolean = try {
         initialized && Shizuku.pingBinder() &&
@@ -164,7 +169,7 @@ object VoicemailDetector {
     private fun connect() {
         main.post {
             try {
-                if ((!enabled() && !captureRequested) || !Shizuku.pingBinder() ||
+                if ((!enabled() && !captureRequested && !greetingRequested) || !Shizuku.pingBinder() ||
                     Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) return@post
                 if (remote == null && !binding) {
                     binding = true
@@ -211,6 +216,7 @@ object VoicemailDetector {
                 say(if (model != null) "Detector listo: audio celular y español sin conexión"
                     else "Shizuku conectado; preparando modelo de español…")
                 if (captureRequested) startRecordingCapture()
+                if (greetingRequested) playGreeting()
             }
         }
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -398,6 +404,75 @@ object VoicemailDetector {
     fun stopRecordingCapture() {
         captureRequested = false
         stop()
+    }
+
+    /** Sends the bundled greeting to the cellular uplink through the Shizuku shell service. */
+    fun playGreeting(onResult: ((Boolean, String) -> Unit)? = null) {
+        if (onResult != null) greetingResult = onResult
+        greetingRequested = true
+        if (!shizukuAuthorized()) {
+            Log.w("BuzonDetector", "Greeting unavailable: Shizuku is not authorized")
+            main.post { greetingResult?.invoke(false, "shizuku_unavailable") }
+            return
+        }
+        val binder = remote
+        if (binder == null || !binder.isBinderAlive) {
+            if (!binding) connect()
+            return
+        }
+        if (greetingScheduled) return
+        greetingScheduled = true
+        val ticket = greetingGeneration.incrementAndGet()
+        greetingWorker.execute {
+            if (ticket != greetingGeneration.get() || !greetingRequested) return@execute
+            try {
+                app.resources.openRawResourceFd(R.raw.holaprueba).use { audio ->
+                    val data = Parcel.obtain()
+                    val reply = Parcel.obtain()
+                    try {
+                        data.writeInterfaceToken(DownlinkCaptureService.DESCRIPTOR)
+                        data.writeFileDescriptor(audio.fileDescriptor)
+                        data.writeLong(audio.startOffset)
+                        data.writeLong(audio.length)
+                        check(binder.transact(DownlinkCaptureService.PLAY_UPLINK, data, reply, 0)) {
+                            "Ruta telefónica no disponible"
+                        }
+                        reply.readException()
+                        check(reply.readInt() == 1) { "Android no envió el audio a la llamada" }
+                        Log.i("BuzonDetector", "Greeting routed to cellular uplink")
+                        main.post { greetingResult?.invoke(true, "telephony_route") }
+                    } finally { data.recycle(); reply.recycle() }
+                }
+            } catch (error: Exception) {
+                Log.e("BuzonDetector", "Greeting could not reach cellular uplink", error)
+                val reason = when (error) {
+                    is SecurityException -> "permission_denied"
+                    is IllegalStateException -> "route_unavailable"
+                    else -> "audio_error"
+                }
+                main.post { greetingResult?.invoke(false, reason) }
+            }
+        }
+    }
+
+    fun stopGreeting() {
+        greetingRequested = false
+        greetingScheduled = false
+        greetingResult = null
+        greetingGeneration.incrementAndGet()
+        val binder = remote ?: return
+        greetingWorker.execute {
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(DownlinkCaptureService.DESCRIPTOR)
+                if (binder.isBinderAlive && binder.transact(DownlinkCaptureService.STOP_UPLINK, data, reply, 0)) {
+                    reply.readException()
+                }
+            } catch (error: Exception) {
+                Log.w("BuzonDetector", "Could not stop greeting", error)
+            } finally { data.recycle(); reply.recycle() }
+        }
     }
 
     private fun runCaptureOnly() {

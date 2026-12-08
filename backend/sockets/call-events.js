@@ -71,7 +71,8 @@ export function registerCallEvents(runtime, services, socket) {
     if (socket.data.role !== "phone") return;
     const allowedStages = new Set([
       "apk_socket_received", "apk_received", "dial_started", "dial_rejected", "place_call_accepted",
-      "place_call_failed", "dial_timeout", "fallback_call_accepted"
+      "place_call_failed", "dial_timeout", "fallback_call_accepted",
+      "greeting_requested", "greeting_routed", "greeting_failed"
     ]);
     const stage = String(payload.stage || "");
     if (!allowedStages.has(stage)) return;
