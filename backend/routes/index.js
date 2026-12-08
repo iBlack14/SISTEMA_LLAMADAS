@@ -10,7 +10,6 @@ import { registerCampaigns } from "./campaigns.js";
 import { registerServerInfo } from "./server-info.js";
 import { registerApk } from "./apk.js";
 import { registerProxy } from "./proxy.js";
-import { registerTwilio } from "./twilio.js";
 import { registerStatic } from "./static.js";
 import { registerReservations } from "./reservations.js";
 import { registerMessageTemplates } from "./message-templates.js";
@@ -59,6 +58,5 @@ export function registerRoutes(runtime, services) {
   registerServerInfo(runtime, services);
   registerApk(runtime, services);
   registerProxy(runtime, services);
-  registerTwilio(runtime, services);
   registerStatic(runtime, services);
 }

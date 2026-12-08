@@ -218,18 +218,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/twilio/status"
-    },
-    {
-      "method": "POST",
-      "path": "/api/twilio/configure"
-    },
-    {
-      "method": "POST",
-      "path": "/api/twilio/webhook/voice"
-    },
-    {
-      "method": "GET",
       "path": "/health"
     }
   ],

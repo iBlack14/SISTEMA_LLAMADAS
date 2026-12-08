@@ -6,7 +6,7 @@
  * Se construye una vez por proceso.
  */
 export function registerSessionAccess(runtime, services) {
-runtime.app.use(["/api/fetch-url", "/api/server-info", "/api/twilio/configure"], runtime.auth.requireUser, runtime.auth.csrf);
+runtime.app.use(["/api/fetch-url", "/api/server-info"], runtime.auth.requireUser, runtime.auth.csrf);
 
 runtime.app.use(["/api/session/:code", "/api/pairing/:code", "/api/pairing-qr/:code.svg"], runtime.auth.requireUser, runtime.auth.csrf,
   async (req, res, next) => {
