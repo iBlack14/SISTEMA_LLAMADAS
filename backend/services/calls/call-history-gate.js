@@ -15,6 +15,9 @@ export class CallHistoryGate {
   blocked(code) {
     return false;
   }
+  hasPendingActivity(code, workerId) {
+    return this.failed.has(code) || this.locks.has(code) || this.locks.has(`${code}:${workerId}`);
+  }
   serialize(code, task, queueKey = code) {
     this.queueDepth += 1;
     const queuedAt = Date.now();

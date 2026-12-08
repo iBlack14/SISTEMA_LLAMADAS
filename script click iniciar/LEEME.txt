@@ -1,0 +1,28 @@
+AUTO-INICIAR EQUIPO — USO LOCAL
+
+EJECUCIÓN AUTOMÁTICA (recomendada):
+1. Instala la extensión Tampermonkey en tu navegador.
+2. Abre el panel de Tampermonkey y crea un userscript nuevo.
+3. Reemplaza su contenido con el archivo auto-iniciar.user.js y guarda.
+4. Abre o recarga https://llamadas1-llamadas.tvxk4m.easypanel.host/llamadas.
+   Tampermonkey lo ejecutará automáticamente solo en esa dirección.
+
+EJECUCIÓN MANUAL ALTERNATIVA:
+1. Abre Llamadas, deja visible la tarjeta y pega el contenido de auto-iniciar.js
+   en la consola del navegador.
+
+FUNCIONAMIENTO:
+- Si una tarjeta cambia a “Detenido”, espera 3 segundos y hace un solo clic
+   en “Iniciar”, siempre que el celular siga conectado y el botón esté habilitado.
+- Si pulsas “Detener” manualmente, recuerda esa pausa y no reinicia ese equipo.
+   Un clic manual en “Iniciar” quita la pausa manual.
+- Si se inicia cuando el equipo ya está detenido, no lo inicia automáticamente:
+   espera a ver primero otro estado para no ignorar una pausa intencional.
+- Para parar la vigilancia en esa pestaña, ejecuta:
+   __voipAutoIniciar.stop()
+
+Notas:
+- Es local al navegador; no cambia el código del dashboard ni del backend.
+- El userscript solo está configurado para la URL indicada arriba.
+- La pausa manual se comparte entre pestañas del mismo navegador y sitio mediante localStorage.
+- Si la tarjeta deja de aparecer en la vista, no intenta iniciar equipos ocultos.

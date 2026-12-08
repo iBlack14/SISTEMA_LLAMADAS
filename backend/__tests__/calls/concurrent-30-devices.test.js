@@ -7,6 +7,7 @@ import { createSessionLifecycle } from "../../session/session-lifecycle.js";
 import { createSessionState } from "../../session/session-state.js";
 import { registerCallEvents } from "../../sockets/call-events.js";
 import { normalizeBook, withProgress } from "../../services/campaigns/contact-book.js";
+import { ensureShiftManagement } from "../../services/campaigns/shift-manager.js";
 import {
   startCampaign,
   pauseCampaign,
@@ -133,6 +134,7 @@ function createLoadHarness({ workerCount = 30, contacts = [], saveDelayMs = 0, m
 
   return {
     code,
+    runtime,
     session,
     phoneWorkers,
     phoneHandlers,
@@ -143,6 +145,64 @@ function createLoadHarness({ workerCount = 30, contacts = [], saveDelayMs = 0, m
     getSaveCalls: () => saveCalls
   };
 }
+
+test("automatic recovery waits three seconds and respects each workspace's manual stop", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-27T15:00:00-05:00") });
+  const h = createLoadHarness({ workerCount: 1, contacts: [
+    { id: "first", phone: "900000001", targetWorkerId: "dev-01" },
+    { id: "second", phone: "900000002", targetWorkerId: "dev-01" }
+  ] });
+  ensureShiftManagement(h.session);
+  const worker = h.phoneWorkers[0];
+  h.dispatcher.observeWorkerStatus(worker);
+  const otherSession = structuredClone(h.session);
+  h.runtime.sessions.set("OTHER1", otherSession);
+  h.dispatcher.observeWorkerStatus(otherSession.phoneWorkers[0]);
+  setWorkerPaused(otherSession, worker.id, true);
+
+  h.dispatcher.scanIdleCampaignWorkers();
+  t.mock.timers.tick(2999);
+  h.dispatcher.scanIdleCampaignWorkers();
+  assert.equal(h.session.campaign.assignments[worker.id], undefined);
+
+  setWorkerPaused(h.session, worker.id, true);
+  t.mock.timers.tick(1);
+  h.dispatcher.scanIdleCampaignWorkers();
+  assert.equal(h.session.campaign.assignments[worker.id], undefined);
+
+  setWorkerPaused(h.session, worker.id, false);
+  assert.equal(h.dispatcher.dispatchCampaignCalls(h.code, worker.id).length, 1);
+  await Promise.resolve();
+  const firstCall = h.phoneEvents.get(worker.id).at(-1).data;
+  h.dispatcher.acknowledgeDialDelivery(h.code, worker.id, firstCall.commandId, firstCall.callId);
+  h.phoneHandlers.get(worker.id).get("phone:status")({
+    callState: "ended", source: "reconnect", contactId: firstCall.contactId, callId: firstCall.callId
+  });
+  await h.historyGate.drain(h.code);
+
+  worker.connected = false;
+  h.dispatcher.scanIdleCampaignWorkers();
+  t.mock.timers.tick(3000);
+  h.dispatcher.scanIdleCampaignWorkers();
+  assert.equal(h.session.campaign.assignments[worker.id], undefined);
+
+  worker.connected = true;
+  h.dispatcher.scanIdleCampaignWorkers();
+  t.mock.timers.tick(2999);
+  h.dispatcher.scanIdleCampaignWorkers();
+  assert.equal(h.session.campaign.assignments[worker.id], undefined);
+  t.mock.timers.tick(1);
+  h.dispatcher.scanIdleCampaignWorkers();
+  assert.equal(h.session.campaign.assignments[worker.id]?.contactId, "second");
+  assert.equal(otherSession.campaign.assignments[worker.id], undefined);
+
+  await Promise.resolve();
+  const secondCall = h.phoneEvents.get(worker.id).filter(({ event }) => event === "call:action").at(-1).data;
+  h.dispatcher.acknowledgeDialDelivery(h.code, worker.id, secondCall.commandId, secondCall.callId);
+  t.mock.timers.tick(3000);
+  h.dispatcher.scanIdleCampaignWorkers();
+  assert.equal(h.phoneEvents.get(worker.id).filter(({ event }) => event === "call:action").length, 2);
+});
 
 test("30 simultaneous devices dispatch and complete 150 contacts on 1 shared list with zero duplicates and zero heartbeat DB writes", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-27T15:00:00-05:00") });

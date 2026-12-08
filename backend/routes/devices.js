@@ -324,7 +324,6 @@ runtime.app.post("/api/session/:code/workers/:workerId/call-contact", (req, res)
   if (held) {
     runtime.io.to(worker.socketId).emit("call:action", { action: "hangup", from: "dashboard", contactId: held.id, commandId: nanoid() });
   }
-  setWorkerPaused(session, workerId, false);
   const contact = assignSpecificContact(session, worker, contactId);
   if (!contact) return res.status(409).json({ ok: false, error: "No se pudo asignar el contacto al equipo" });
 

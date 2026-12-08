@@ -337,6 +337,7 @@ export function registerCallEvents(runtime, services, socket) {
       worker.detectedVoicemail = Boolean(detectedVoicemail);
       worker.detectedAnnouncement = detectedAnnouncement || "";
       worker.terminalConfirmed = Boolean(terminalConfirmed);
+      services.observeWorkerStatus?.(worker);
       network.notifyChanged();
     }
     session.callState = effectiveState || session.callState;

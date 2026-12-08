@@ -241,6 +241,11 @@ export function markPendingCampaignStarted(session, contacts = []) {
   management.pendingContacts = [...pending.values()];
 }
 
+export function isCurrentWorkShift(session, detected) {
+  const current = session.shiftManagement?.current;
+  return detected.type !== "outside" && current?.date === detected.date && current.type === detected.type;
+}
+
 export function getShiftSnapshot(session, date = new Date()) {
   let management = ensureShiftManagement(session, date);
   const detected = detectWorkShift(date);
