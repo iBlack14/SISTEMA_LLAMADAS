@@ -102,7 +102,19 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
                 true
             }
             PLAY_UPLINK -> {
-                val pcm = data.createByteArray() ?: throw IllegalArgumentException("Audio ausente")
+                val fd = data.readFileDescriptor() ?: throw IllegalArgumentException("Audio ausente")
+                val size = data.readInt()
+                check(size in 1..(16 * 1024 * 1024)) { "Tamaño de audio inválido: $size" }
+                val pcm = ByteArray(size)
+                ParcelFileDescriptor.AutoCloseInputStream(fd).use { input ->
+                    var offset = 0
+                    while (offset < size) {
+                        val read = input.read(pcm, offset, size - offset)
+                        if (read <= 0) break
+                        offset += read
+                    }
+                    check(offset == size) { "Audio incompleto ($offset/$size)" }
+                }
                 val identity = clearCallingIdentity()
                 try {
                     val routed = playUplink(pcm)

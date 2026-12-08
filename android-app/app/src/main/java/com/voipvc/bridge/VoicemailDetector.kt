@@ -430,11 +430,23 @@ object VoicemailDetector {
             }
             try {
                 val pcm = GreetingAudioDecoder.decodeRawToPcm16kMono(app, R.raw.holaprueba)
+                val pipe = ParcelFileDescriptor.createPipe()
+                val readFd = pipe[0]
+                val writeFd = pipe[1]
+                Thread({
+                    try {
+                        ParcelFileDescriptor.AutoCloseOutputStream(writeFd).use { out ->
+                            out.write(pcm)
+                            out.flush()
+                        }
+                    } catch (_: Exception) {}
+                }, "saludo-pipe-writer").start()
                 val data = Parcel.obtain()
                 val reply = Parcel.obtain()
                 try {
                     data.writeInterfaceToken(DownlinkCaptureService.DESCRIPTOR)
-                    data.writeByteArray(pcm)
+                    data.writeFileDescriptor(readFd.fileDescriptor)
+                    data.writeInt(pcm.size)
                     check(binder.transact(DownlinkCaptureService.PLAY_UPLINK, data, reply, 0)) {
                         "Ruta telefónica no disponible"
                     }
@@ -442,7 +454,11 @@ object VoicemailDetector {
                     check(reply.readInt() == 1) { "Android no envió el audio a la llamada" }
                     Log.i("BuzonDetector", "Greeting routed to cellular uplink")
                     main.post { greetingResult?.invoke(true, "telephony_route") }
-                } finally { data.recycle(); reply.recycle() }
+                } finally {
+                    try { readFd.close() } catch (_: Exception) {}
+                    data.recycle()
+                    reply.recycle()
+                }
             } catch (error: Throwable) {
                 Log.e("BuzonDetector", "Greeting could not reach cellular uplink", error)
                 if (error is DeadObjectException) {
