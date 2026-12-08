@@ -424,33 +424,42 @@ object VoicemailDetector {
         greetingScheduled = true
         val ticket = greetingGeneration.incrementAndGet()
         greetingWorker.execute {
-            if (ticket != greetingGeneration.get() || !greetingRequested) return@execute
+            if (ticket != greetingGeneration.get() || !greetingRequested) {
+                greetingScheduled = false
+                return@execute
+            }
             try {
-                app.resources.openRawResourceFd(R.raw.holaprueba).use { audio ->
-                    val data = Parcel.obtain()
-                    val reply = Parcel.obtain()
-                    try {
-                        data.writeInterfaceToken(DownlinkCaptureService.DESCRIPTOR)
-                        data.writeFileDescriptor(audio.fileDescriptor)
-                        data.writeLong(audio.startOffset)
-                        data.writeLong(audio.length)
-                        check(binder.transact(DownlinkCaptureService.PLAY_UPLINK, data, reply, 0)) {
-                            "Ruta telefónica no disponible"
-                        }
-                        reply.readException()
-                        check(reply.readInt() == 1) { "Android no envió el audio a la llamada" }
-                        Log.i("BuzonDetector", "Greeting routed to cellular uplink")
-                        main.post { greetingResult?.invoke(true, "telephony_route") }
-                    } finally { data.recycle(); reply.recycle() }
-                }
+                val pcm = GreetingAudioDecoder.decodeRawToPcm16kMono(app, R.raw.holaprueba)
+                val data = Parcel.obtain()
+                val reply = Parcel.obtain()
+                try {
+                    data.writeInterfaceToken(DownlinkCaptureService.DESCRIPTOR)
+                    data.writeByteArray(pcm)
+                    check(binder.transact(DownlinkCaptureService.PLAY_UPLINK, data, reply, 0)) {
+                        "Ruta telefónica no disponible"
+                    }
+                    reply.readException()
+                    check(reply.readInt() == 1) { "Android no envió el audio a la llamada" }
+                    Log.i("BuzonDetector", "Greeting routed to cellular uplink")
+                    main.post { greetingResult?.invoke(true, "telephony_route") }
+                } finally { data.recycle(); reply.recycle() }
             } catch (error: Throwable) {
                 Log.e("BuzonDetector", "Greeting could not reach cellular uplink", error)
+                if (error is DeadObjectException) {
+                    remote = null
+                    binding = false
+                    connect()
+                }
                 val reason = when {
                     error is SecurityException -> "permission_denied:${error.message.orEmpty()}"
                     error is IllegalStateException -> "route_unavailable:${error.message.orEmpty()}"
                     else -> "${error.javaClass.simpleName}:${error.message.orEmpty()}"
                 }.take(120)
                 main.post { greetingResult?.invoke(false, reason) }
+            } finally {
+                if (ticket == greetingGeneration.get()) {
+                    greetingScheduled = false
+                }
             }
         }
     }

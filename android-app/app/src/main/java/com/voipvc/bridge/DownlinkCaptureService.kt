@@ -4,13 +4,13 @@ import android.content.AttributionSource
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
-import android.media.AudioFormat
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioTrack
 import android.media.MediaRecorder
-import android.media.MediaPlayer
 import android.os.Binder
 import android.os.Build
 import android.os.Parcel
@@ -49,9 +49,10 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
         }
     }
     private val running = AtomicBoolean(false)
+    private val uplinkRunning = AtomicBoolean(false)
     private var recorder: AudioRecord? = null
     private var output: ParcelFileDescriptor? = null
-    private var uplinkPlayer: MediaPlayer? = null
+    private var uplinkTrack: AudioTrack? = null
 
     private fun enforceOwner() {
         val uid = getCallingUid()
@@ -101,16 +102,13 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
                 true
             }
             PLAY_UPLINK -> {
-                val fd = data.readFileDescriptor() ?: throw IllegalArgumentException("Audio ausente")
-                val offset = data.readLong()
-                val length = data.readLong()
+                val pcm = data.createByteArray() ?: throw IllegalArgumentException("Audio ausente")
                 val identity = clearCallingIdentity()
                 try {
-                    val routed = playUplink(fd, offset, length)
+                    val routed = playUplink(pcm)
                     reply?.writeNoException()
                     reply?.writeInt(if (routed) 1 else 0)
                 } finally {
-                    fd.close()
                     restoreCallingIdentity(identity)
                 }
                 true
@@ -126,8 +124,8 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
     }
 
     @Synchronized
-    private fun playUplink(fd: ParcelFileDescriptor, offset: Long, length: Long): Boolean {
-        check(length > 0) { "Audio de saludo vacío" }
+    private fun playUplink(pcm: ByteArray): Boolean {
+        check(pcm.isNotEmpty()) { "Audio de saludo vacío" }
         val shellContext = shellContext()
         val telecom = TelecomManager::class.java.getConstructor(Context::class.java)
             .newInstance(shellContext)
@@ -137,49 +135,82 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
             .firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
             ?: throw IllegalStateException("No se encontró la salida telefónica")
         stopUplink()
-        val player = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MediaPlayer(shellContext)
-        } else {
-            MediaPlayer()
+        val minBuf = AudioTrack.getMinBufferSize(
+            16000,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        check(minBuf > 0) { "Formato de audio de salida no soportado" }
+        val builder = AudioTrack.Builder()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setContext(shellContext)
         }
+        val track = builder
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(16000)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .build()
+            )
+            .setBufferSizeInBytes(maxOf(minBuf * 2, 6400))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
         try {
-            player.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            player.setDataSource(fd.fileDescriptor, offset, length)
-            check(player.setPreferredDevice(telephony)) { "Android rechazó la ruta telefónica" }
-            player.setOnCompletionListener { completed ->
-                synchronized(this) {
-                    if (uplinkPlayer === completed) {
-                        uplinkPlayer = null
-                        completed.release()
-                    }
-                }
-            }
-            player.prepare()
-            uplinkPlayer = player
-            player.start()
-            Thread.sleep(250)
-            val actualType = player.routedDevice?.type
+            check(track.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack no inició" }
+            check(track.setPreferredDevice(telephony)) { "Android rechazó la ruta telefónica" }
+            uplinkTrack = track
+            uplinkRunning.set(true)
+            track.play()
+            val probeBytes = minOf(pcm.size, 6400)
+            val writtenProbe = track.write(pcm, 0, probeBytes)
+            check(writtenProbe >= 0) { "Error al escribir audio al uplink ($writtenProbe)" }
+            Thread.sleep(200)
+            val actualType = track.routedDevice?.type
             val routed = actualType == AudioDeviceInfo.TYPE_TELEPHONY
             if (!routed) {
                 Log.w("BuzonCapture", "Greeting was not routed to telephony uplink (routedDeviceType=$actualType)")
                 stopUplink()
                 throw IllegalStateException("Android enrutó a device=$actualType en lugar de TYPE_TELEPHONY")
             }
+            Thread({
+                try {
+                    var offset = writtenProbe
+                    while (offset < pcm.size && uplinkRunning.get() && uplinkTrack === track) {
+                        val chunk = minOf(3200, pcm.size - offset)
+                        val written = track.write(pcm, offset, chunk)
+                        if (written <= 0) break
+                        offset += written
+                    }
+                } catch (e: Exception) {
+                    Log.w("BuzonCapture", "Uplink playback ended: ${e.javaClass.simpleName}")
+                } finally {
+                    synchronized(this) { if (uplinkTrack === track) stopUplink() }
+                }
+            }, "buzon-uplink").start()
             return true
         } catch (error: Throwable) {
-            if (uplinkPlayer === player) uplinkPlayer = null
-            try { player.release() } catch (_: Exception) {}
+            uplinkRunning.set(false)
+            if (uplinkTrack === track) uplinkTrack = null
+            try { track.stop() } catch (_: Exception) {}
+            try { track.release() } catch (_: Exception) {}
             throw error
         }
     }
 
     @Synchronized
     private fun stopUplink() {
-        val player = uplinkPlayer
-        uplinkPlayer = null
-        try { player?.release() } catch (_: Exception) {}
+        uplinkRunning.set(false)
+        val track = uplinkTrack
+        uplinkTrack = null
+        try { track?.stop() } catch (_: Exception) {}
+        try { track?.release() } catch (_: Exception) {}
     }
 
     private fun shellContext(): Context {
