@@ -410,7 +410,7 @@ object VoicemailDetector {
     fun playGreeting(onResult: ((Boolean, String) -> Unit)? = null) {
         if (onResult != null) greetingResult = onResult
         greetingRequested = true
-        if (!shizukuAuthorized()) {
+        if (!initialized || !shizukuAuthorized()) {
             Log.w("BuzonDetector", "Greeting unavailable: Shizuku is not authorized")
             main.post { greetingResult?.invoke(false, "shizuku_unavailable") }
             return
@@ -443,13 +443,13 @@ object VoicemailDetector {
                         main.post { greetingResult?.invoke(true, "telephony_route") }
                     } finally { data.recycle(); reply.recycle() }
                 }
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 Log.e("BuzonDetector", "Greeting could not reach cellular uplink", error)
-                val reason = when (error) {
-                    is SecurityException -> "permission_denied"
-                    is IllegalStateException -> "route_unavailable"
-                    else -> "audio_error"
-                }
+                val reason = when {
+                    error is SecurityException -> "permission_denied:${error.message.orEmpty()}"
+                    error is IllegalStateException -> "route_unavailable:${error.message.orEmpty()}"
+                    else -> "${error.javaClass.simpleName}:${error.message.orEmpty()}"
+                }.take(120)
                 main.post { greetingResult?.invoke(false, reason) }
             }
         }

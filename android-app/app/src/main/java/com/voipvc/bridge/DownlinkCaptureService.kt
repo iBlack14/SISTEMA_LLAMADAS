@@ -156,15 +156,17 @@ class DownlinkCaptureService @Keep constructor(private val context: Context) : B
             uplinkPlayer = player
             player.start()
             Thread.sleep(250)
-            val routed = player.routedDevice?.type == AudioDeviceInfo.TYPE_TELEPHONY
+            val actualType = player.routedDevice?.type
+            val routed = actualType == AudioDeviceInfo.TYPE_TELEPHONY
             if (!routed) {
-                Log.w("BuzonCapture", "Greeting was not routed to telephony uplink")
+                Log.w("BuzonCapture", "Greeting was not routed to telephony uplink (routedDeviceType=$actualType)")
                 stopUplink()
+                throw IllegalStateException("Android enrutó a device=$actualType en lugar de TYPE_TELEPHONY")
             }
-            return routed
-        } catch (error: Exception) {
+            return true
+        } catch (error: Throwable) {
             if (uplinkPlayer === player) uplinkPlayer = null
-            player.release()
+            try { player.release() } catch (_: Exception) {}
             throw error
         }
     }

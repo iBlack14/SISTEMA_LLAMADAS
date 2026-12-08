@@ -81,7 +81,7 @@ export function registerCallEvents(runtime, services, socket) {
     const worker = session && getPhoneWorkerBySocketId(session, socket.id);
     const command = String(payload.commandId || "").slice(-8);
     const call = String(payload.callId || "").slice(-8);
-    const detail = /^[a-z0-9_-]{1,64}$/i.test(String(payload.detail || "")) ? String(payload.detail) : "";
+    const detail = /^[a-z0-9_.:-]{1,96}$/i.test(String(payload.detail || "")) ? String(payload.detail) : "";
     const mainQueueMs = Number(payload.mainQueueMs);
     const timing = Number.isFinite(mainQueueMs) && mainQueueMs >= 0 && mainQueueMs <= 600000 ? ` mainQueueMs=${Math.round(mainQueueMs)}` : "";
     console.info(`[CALL_TRACE] stage=${stage} session=${String(code || "").slice(-2)} worker=${String(worker?.id || "").slice(-8)} command=${command} call=${call}${detail ? ` detail=${detail}` : ""}${timing}`);

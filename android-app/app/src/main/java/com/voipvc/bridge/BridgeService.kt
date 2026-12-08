@@ -1617,7 +1617,11 @@ class BridgeService : Service() {
             .put("stage", stage)
             .put("commandId", commandId.takeLast(96))
             .put("callId", callId.takeLast(96))
-        if (detail.isNotBlank()) payload.put("detail", detail)
+        val safeDetail = detail.trim()
+            .replace(Regex("[^a-zA-Z0-9_.:-]+"), "_")
+            .trim('_')
+            .take(96)
+        if (safeDetail.isNotBlank()) payload.put("detail", safeDetail)
         if (mainQueueMs != null) payload.put("mainQueueMs", mainQueueMs)
         currentSocket.emit("phone:call_trace", payload)
     }
