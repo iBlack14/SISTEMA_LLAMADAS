@@ -307,7 +307,7 @@ export function createVoiceGreetingsService(runtime) {
     let dbDevices = [];
     try {
       const [rows] = await pool.query(
-        `SELECT device_id, position, display_id, device_name, session_code, connected
+        `SELECT device_id, position, display_id, device_name, session_code
            FROM admin_network_devices
           ORDER BY position ASC, device_name ASC`
       );
@@ -327,7 +327,7 @@ export function createVoiceGreetingsService(runtime) {
         displayId: row.display_id ? String(row.display_id) : "",
         deviceName: String(row.device_name || id),
         sessionCode: String(row.session_code || ""),
-        connected: Boolean(row.connected),
+        connected: false,
         appVersion: "",
         appVersionCode: 0,
         greetingSupport: false,
@@ -343,7 +343,7 @@ export function createVoiceGreetingsService(runtime) {
         const existing = byId.get(id);
         const liveConnected = Boolean(worker.connected && worker.socketId);
         if (existing) {
-          existing.connected = existing.connected || liveConnected;
+          existing.connected = liveConnected;
           if (!existing.sessionCode) existing.sessionCode = code;
           if (worker.name) existing.deviceName = worker.name;
           existing.appVersion = String(worker.appVersion || existing.appVersion || "");

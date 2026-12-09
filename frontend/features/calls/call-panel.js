@@ -410,7 +410,7 @@ function bindEvents(section) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ profileId })
         }));
-        setNotice("Voz asignada y sincronizada al celular.", "success");
+        setNotice("Perfil asignado. Revisa el estado de sincronización junto al celular.", "success");
         await loadAll();
       } catch (error) {
         setNotice(error.message, "error");

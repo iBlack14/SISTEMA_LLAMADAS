@@ -176,6 +176,7 @@ const { saveSoon, getPairingSlotByToken, upsertPhoneWorker, syncSessionPhoneStat
         session.pairingToken = nanoid(20);
         rotatedPairingToken = session.pairingToken;
       }
+      worker.greetingStatus = null;
       session.activePhoneSocketId ||= worker.socketId;
       syncSessionPhoneState(session);
       saveSoon(normalizedCode);
