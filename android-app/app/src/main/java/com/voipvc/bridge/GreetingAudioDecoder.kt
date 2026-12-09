@@ -74,11 +74,17 @@ internal object GreetingAudioDecoder {
         return GreetingSelection(fallbackResId, null, "raw:${fallbackResId}")
     }
 
-    fun applyRemoteConfig(context: Context, config: JSONObject, baseUrl: String, pairingToken: String) {
+    fun applyRemoteConfig(
+        context: Context,
+        config: JSONObject,
+        baseUrl: String,
+        tokenProvider: () -> String,
+        onStatus: ((JSONObject) -> Unit)? = null
+    ) {
         val appContext = context.applicationContext
         downloadWorker.execute {
+            val profileId = config.optInt("profileId", 0)
             try {
-                val profileId = config.optInt("profileId", 0)
                 val mode = config.optString("mode", "auto")
                 val afternoonHour = config.optInt("afternoonHour", 13).coerceIn(0, 22)
                 val nightHour = config.optInt("nightHour", 18).coerceIn(afternoonHour + 1, 23)
@@ -106,13 +112,33 @@ internal object GreetingAudioDecoder {
                 }
                 editor.apply()
 
+                val results = JSONObject()
                 for ((slot, sha256, path) in downloads) {
                     val target = trackFile(appContext, profileId, slot, sha256)
-                    if (target.isFile && target.length() > 0L) continue
-                    downloadTrack(baseUrl, path, pairingToken, sha256, target)
+                    results.put(slot, if (target.isFile && target.length() > 0L) {
+                        "cached"
+                    } else {
+                        downloadTrack(baseUrl, path, tokenProvider, sha256, target)
+                    })
                 }
+                val ok = results.keys().asSequence().all { key ->
+                    val value = results.optString(key, "")
+                    value == "cached" || value == "downloaded"
+                }
+                val status = JSONObject()
+                    .put("ok", ok)
+                    .put("profileId", profileId)
+                    .put("profileName", config.optString("profileName", ""))
+                    .put("tracks", results)
+                    .put("detail", if (ok) "sincronizado" else "descarga fallida")
+                onStatus?.invoke(status)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to apply remote greeting config: ${e.message}")
+                onStatus?.invoke(JSONObject()
+                    .put("ok", false)
+                    .put("profileId", profileId)
+                    .put("profileName", config.optString("profileName", ""))
+                    .put("detail", "error:${e.message.orEmpty().take(100)}"))
             }
         }
     }
@@ -123,41 +149,64 @@ internal object GreetingAudioDecoder {
         return File(dir, "profile_${profileId}_${slot}_${sha256}.mp3")
     }
 
-    private fun downloadTrack(baseUrl: String, path: String, token: String, expectedSha: String, target: File) {
+    private fun downloadTrack(
+        baseUrl: String,
+        path: String,
+        tokenProvider: () -> String,
+        expectedSha: String,
+        target: File
+    ): String {
         val cleanBase = baseUrl.trimEnd('/')
-        if (cleanBase.isBlank() || token.isBlank()) return
+        if (cleanBase.isBlank() || path.isBlank()) return "failed_url"
         val fullUrl = "$cleanBase$path"
         val tmp = File(target.parentFile, "${target.name}.tmp")
-        try {
-            val request = Request.Builder()
-                .url(fullUrl)
-                .header("x-pairing-token", token)
-                .get()
-                .build()
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    Log.w(TAG, "Download failed HTTP ${response.code} for $path")
-                    return
+        var lastError = "failed_network"
+        repeat(3) { attempt ->
+            try {
+                val token = tokenProvider()
+                val requestBuilder = Request.Builder().url(fullUrl).get()
+                if (token.isNotBlank()) requestBuilder.header("x-pairing-token", token)
+                httpClient.newCall(requestBuilder.build()).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        lastError = "failed_http_${response.code}"
+                        Log.w(TAG, "Download failed HTTP ${response.code} for $path (attempt ${attempt + 1})")
+                        return@use
+                    }
+                    val bytes = response.body?.bytes() ?: run {
+                        lastError = "failed_empty"
+                        return@use
+                    }
+                    if (bytes.isEmpty()) {
+                        lastError = "failed_empty"
+                        return@use
+                    }
+                    val actualSha = MessageDigest.getInstance("SHA-256")
+                        .digest(bytes)
+                        .joinToString("") { "%02x".format(it) }
+                    if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                        lastError = "failed_sha"
+                        Log.w(TAG, "SHA mismatch for $path")
+                        return@use
+                    }
+                    tmp.writeBytes(bytes)
+                    if (target.exists()) target.delete()
+                    if (tmp.renameTo(target)) {
+                        Log.i(TAG, "Downloaded custom greeting ${target.name} (${bytes.size} bytes)")
+                        return "downloaded"
+                    }
+                    lastError = "failed_write"
                 }
-                val bytes = response.body?.bytes() ?: return
-                if (bytes.isEmpty()) return
-                val actualSha = MessageDigest.getInstance("SHA-256")
-                    .digest(bytes)
-                    .joinToString("") { "%02x".format(it) }
-                if (!actualSha.equals(expectedSha, ignoreCase = true)) {
-                    Log.w(TAG, "SHA mismatch for $path")
-                    return
-                }
-                tmp.writeBytes(bytes)
-                if (target.exists()) target.delete()
-                tmp.renameTo(target)
-                Log.i(TAG, "Downloaded custom greeting ${target.name} (${bytes.size} bytes)")
+            } catch (e: Exception) {
+                lastError = "failed_network"
+                Log.w(TAG, "Error downloading $path: ${e.message}")
+            } finally {
+                if (tmp.exists()) tmp.delete()
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Error downloading $path: ${e.message}")
-        } finally {
-            if (tmp.exists()) tmp.delete()
+            if (attempt < 2) {
+                try { Thread.sleep(1200L) } catch (_: InterruptedException) {}
+            }
         }
+        return lastError
     }
 
     @Synchronized

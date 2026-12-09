@@ -17,7 +17,7 @@ import {
  * Se construye una vez por proceso.
  */
 export function createSessionShape(runtime, services) {
-function createPhoneWorker({ socketId = null, id = "", deviceId = "", name = "", deviceName = "", linkedAt, connected = false, callState = "idle", ...rest } = {}) {
+function createPhoneWorker({ socketId = null, id = "", deviceId = "", name = "", deviceName = "", linkedAt, connected = false, callState = "idle", appVersion = "", appVersionCode = 0, greetingSupport = false, greetingStatus = null, ...rest } = {}) {
   return {
     ...rest,
     socketId,
@@ -26,6 +26,10 @@ function createPhoneWorker({ socketId = null, id = "", deviceId = "", name = "",
     linkedAt: linkedAt || new Date().toISOString(),
     connected: Boolean(connected),
     callState: callState || "idle",
+    appVersion: String(appVersion || ""),
+    appVersionCode: Number(appVersionCode) || 0,
+    greetingSupport: Boolean(greetingSupport),
+    greetingStatus: greetingStatus && typeof greetingStatus === "object" ? greetingStatus : null,
     lastStatusAt: Number(rest.lastStatusAt) || 0
   };
 }

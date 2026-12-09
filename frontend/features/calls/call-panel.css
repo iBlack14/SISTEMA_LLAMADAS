@@ -737,6 +737,24 @@ body:has(#callPanelView:not([hidden])) #statusText {
   min-width: 185px;
 }
 
+#callPanelView .cp-device-sync {
+  display: block;
+  margin-top: 7px;
+  color: #7c6a85 !important;
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+#callPanelView .cp-device-sync-ok {
+  color: #157347 !important;
+}
+
+#callPanelView .cp-device-sync-warning {
+  color: #9a5b00 !important;
+  font-weight: 600;
+}
+
 #callPanelView .cp-devices-empty {
   color: #796c81 !important;
   text-align: center;

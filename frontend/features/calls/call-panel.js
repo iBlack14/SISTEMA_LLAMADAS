@@ -79,7 +79,7 @@ function ensureContainer() {
       <div class="cp-section-head">
         <div>
           <h3 id="cpDevicesTitle" class="cp-section-title">Asignación por celular</h3>
-          <p class="cp-section-sub">Elige qué perfil de voz usará cada celular conectado.</p>
+          <p class="cp-section-sub">Elige qué perfil de voz usará cada celular conectado. El celular debe tener la APK 1.16 o superior para aplicar saludos personalizados.</p>
         </div>
         <span id="cpDevicesCount" class="cp-count">Sin celulares</span>
       </div>
@@ -220,6 +220,26 @@ function render() {
     const name = device.deviceName || device.deviceId || "Celular";
     const shortId = shortDeviceId(device.deviceId) || device.deviceId || "";
     const position = device.position || device.displayId || "";
+    const apkVersion = String(device.appVersion || "").trim();
+    const apkLabel = apkVersion ? `APK ${apkVersion}` : "";
+    const greetingStatus = device.greetingStatus && typeof device.greetingStatus === "object" ? device.greetingStatus : null;
+    const supportsGreeting = device.greetingSupport === true;
+    let syncLabel = "";
+    let syncTone = "muted";
+    if (!device.connected) {
+      syncLabel = "Sin conexión";
+    } else if (!supportsGreeting) {
+      syncLabel = "APK sin soporte de voz personalizada. Actualiza la APK.";
+      syncTone = "warning";
+    } else if (greetingStatus?.ok === true) {
+      syncLabel = "Voz personalizada aplicada en el celular.";
+      syncTone = "ok";
+    } else if (greetingStatus && greetingStatus.ok === false) {
+      syncLabel = `No se pudo aplicar la voz: ${greetingStatus.detail || "error de descarga"}.`;
+      syncTone = "warning";
+    } else {
+      syncLabel = "Esperando confirmación del celular…";
+    }
     const options = state.profiles.map(profile =>
       `<option value="${escapeHtml(profile.id)}"${Number(device.profileId) === Number(profile.id) ? " selected" : ""}>${escapeHtml(profile.name)}</option>`
     ).join("");
@@ -231,7 +251,7 @@ function render() {
             ${position ? `<span class="cp-device-pos">${escapeHtml(position)}</span>` : ""}
             <span class="cp-device-name">
               <strong>${escapeHtml(name)}</strong>
-              <small>${escapeHtml(shortId)}</small>
+              <small>${escapeHtml(shortId)}${apkLabel ? ` · ${escapeHtml(apkLabel)}` : ""}</small>
             </span>
           </div>
         </td>
@@ -241,6 +261,7 @@ function render() {
         <td>
           <select class="cp-device-select" data-device-id="${escapeHtml(device.deviceId)}"
             aria-label="Perfil de voz para ${escapeHtml(name)}">${options}</select>
+          ${syncLabel ? `<span class="cp-device-sync cp-device-sync-${syncTone}">${escapeHtml(syncLabel)}</span>` : ""}
         </td>
       </tr>
     `;

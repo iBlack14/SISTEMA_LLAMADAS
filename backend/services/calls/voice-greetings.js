@@ -68,6 +68,28 @@ function serializeProfile(row) {
   };
 }
 
+/**
+ * Firma estable para descargar el saludo desde la APK. El token de vinculación
+ * rota en cada conexión, así que la URL del audio no puede depender de él: si
+ * la APK recibe la configuración justo antes de guardar el token rotado, la
+ * descarga fallaba con 401 y el celular volvía al audio integrado.
+ */
+export function createVoiceAudioSignature(dashboardToken, sessionCode, profileId, slot) {
+  const key = String(dashboardToken || "");
+  if (!key) return "";
+  return crypto.createHmac("sha256", key)
+    .update(`${String(sessionCode || "").toUpperCase()}:${Number(profileId)}:${String(slot || "").toLowerCase()}`)
+    .digest("hex")
+    .slice(0, 32);
+}
+
+export function isValidVoiceAudioSignature(session, sessionCode, profileId, slot, signature) {
+  const expected = createVoiceAudioSignature(session?.dashboardToken, sessionCode, profileId, slot);
+  const candidate = String(signature || "").trim();
+  if (!expected || !candidate || expected.length !== candidate.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(candidate));
+}
+
 export function getPeruHour() {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Lima",
@@ -287,6 +309,10 @@ export function createVoiceGreetingsService(runtime) {
         deviceName: String(row.device_name || id),
         sessionCode: String(row.session_code || ""),
         connected: Boolean(row.connected),
+        appVersion: "",
+        appVersionCode: 0,
+        greetingSupport: false,
+        greetingStatus: null,
         profileId: assignmentMap.get(id) || defaultProfile.id
       });
     }
@@ -301,6 +327,10 @@ export function createVoiceGreetingsService(runtime) {
           existing.connected = existing.connected || liveConnected;
           if (!existing.sessionCode) existing.sessionCode = code;
           if (worker.name) existing.deviceName = worker.name;
+          existing.appVersion = String(worker.appVersion || existing.appVersion || "");
+          existing.appVersionCode = Number(worker.appVersionCode) || existing.appVersionCode || 0;
+          existing.greetingSupport = Boolean(worker.greetingSupport) || Boolean(existing.greetingSupport);
+          existing.greetingStatus = worker.greetingStatus || existing.greetingStatus || null;
         } else {
           byId.set(id, {
             deviceId: id,
@@ -309,6 +339,10 @@ export function createVoiceGreetingsService(runtime) {
             deviceName: String(worker.name || id),
             sessionCode: code,
             connected: liveConnected,
+            appVersion: String(worker.appVersion || ""),
+            appVersionCode: Number(worker.appVersionCode) || 0,
+            greetingSupport: Boolean(worker.greetingSupport),
+            greetingStatus: worker.greetingStatus || null,
             profileId: assignmentMap.get(id) || defaultProfile.id
           });
         }
@@ -358,13 +392,15 @@ export function createVoiceGreetingsService(runtime) {
       }
     }
     const profile = profiles.find(p => p.id === assignedId) || defaultProfile;
+    const session = sessionCode ? runtime.sessions?.get(sessionCode) : null;
     const buildTrack = slot => {
       const track = profile.tracks[slot];
+      const signature = createVoiceAudioSignature(session?.dashboardToken, sessionCode, profile.id, slot);
       return {
         hasCustom: track.hasCustom,
         sha256: track.sha256,
         path: track.hasCustom && sessionCode
-          ? `/api/session/${encodeURIComponent(sessionCode)}/voice-audio/${profile.id}/${slot}`
+          ? `/api/session/${encodeURIComponent(sessionCode)}/voice-audio/${profile.id}/${slot}${signature ? `?sig=${signature}` : ""}`
           : ""
       };
     };

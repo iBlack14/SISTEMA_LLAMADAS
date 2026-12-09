@@ -1,5 +1,5 @@
 import multer from "multer";
-import { createVoiceGreetingsService, getPeruHour, VOICE_SLOTS } from "../services/calls/voice-greetings.js";
+import { createVoiceGreetingsService, getPeruHour, isValidVoiceAudioSignature, VOICE_SLOTS } from "../services/calls/voice-greetings.js";
 
 const ALLOWED_AUDIO_EXTENSIONS = /\.(mp3|wav|m4a|ogg|aac)$/i;
 const MAX_AUDIO_SIZE = 5 * 1024 * 1024;
@@ -135,13 +135,19 @@ export function registerVoiceGreetings(runtime) {
   app.get("/api/session/:code/voice-audio/:profileId/:slot", async (req, res) => {
     const code = String(req.params.code || "").toUpperCase().trim();
     const session = runtime.sessions.get(code);
+    const slot = String(req.params.slot || "").trim().toLowerCase();
+    const profileId = Number(req.params.profileId);
+    if (!Number.isInteger(profileId) || profileId <= 0 || !VOICE_SLOTS.includes(slot)) {
+      return res.status(400).json({ ok: false, error: "Saludo inválido." });
+    }
+    const signature = String(req.query.sig || "").trim();
     const token = String(req.headers["x-pairing-token"] || "").trim();
-    if (!isValidPairingToken(session, token)) {
+    const signedUrl = isValidVoiceAudioSignature(session, code, profileId, slot, signature);
+    if (!signedUrl && !isValidPairingToken(session, token)) {
       return res.status(401).json({ ok: false, error: "Token inválido para descargar saludo" });
     }
     try {
-      const slot = String(req.params.slot || "").trim().toLowerCase();
-      const audio = await service.getProfileAudio(req.params.profileId, slot);
+      const audio = await service.getProfileAudio(profileId, slot);
       if (!audio) return res.status(404).json({ ok: false, error: "Audio no encontrado" });
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("ETag", `"${audio.sha256}"`);

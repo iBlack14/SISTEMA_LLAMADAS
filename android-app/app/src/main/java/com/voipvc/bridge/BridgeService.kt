@@ -426,13 +426,23 @@ class BridgeService : Service() {
                 .put("protocolVersion", 2)
                 .put("token", currentPairingToken)
                 .put("deviceId", devId).put("deviceName", devName)
+                .put("appVersion", BuildConfig.VERSION_NAME)
+                .put("appVersionCode", BuildConfig.VERSION_CODE)
+                .put("greetingSupport", true)
             client.emit("session:join", payload)
         }
 
         client.on("greeting:config") { args ->
             if (client !== socket) return@on
             val config = args.firstOrNull() as? JSONObject ?: return@on
-            GreetingAudioDecoder.applyRemoteConfig(applicationContext, config, url, currentPairingToken)
+            GreetingAudioDecoder.applyRemoteConfig(
+                applicationContext,
+                config,
+                url,
+                { currentPairingToken }
+            ) { status ->
+                if (client === socket) client.emit("phone:greeting_status", status)
+            }
         }
 
         client.on("session:joined") { args ->

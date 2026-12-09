@@ -14,7 +14,7 @@ function getPhoneWorkerBySocketId(session, socketId) {
   return (session.phoneWorkers || []).find((worker) => worker.socketId === socketId) || null;
 }
 
-function upsertPhoneWorker(session, { socketId, deviceId, deviceName }) {
+function upsertPhoneWorker(session, { socketId, deviceId, deviceName, appVersion = "", appVersionCode = 0, greetingSupport = false }) {
   const workers = session.phoneWorkers || (session.phoneWorkers = []);
   // Primary match: deviceId. Secondary match: socketId.
   const existingIndex = workers.findIndex((worker) => (deviceId && worker.id === deviceId) || (socketId && worker.socketId === socketId));
@@ -24,6 +24,9 @@ function upsertPhoneWorker(session, { socketId, deviceId, deviceName }) {
     existing.socketId = socketId;
     existing.id = deviceId || existing.id;
     existing.name = deviceName || existing.name;
+    existing.appVersion = appVersion || existing.appVersion || "";
+    existing.appVersionCode = Number(appVersionCode) || existing.appVersionCode || 0;
+    existing.greetingSupport = Boolean(greetingSupport) || Boolean(existing.greetingSupport);
     existing.connected = Boolean(socketId);
     existing.detectorState = "unknown";
     existing.linkedAt = existing.linkedAt || new Date().toISOString();
@@ -40,6 +43,9 @@ function upsertPhoneWorker(session, { socketId, deviceId, deviceName }) {
     socketId,
     deviceId,
     deviceName,
+    appVersion,
+    appVersionCode,
+    greetingSupport,
     connected: Boolean(socketId)
   });
   workers.push(worker);

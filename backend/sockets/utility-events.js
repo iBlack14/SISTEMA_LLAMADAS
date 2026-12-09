@@ -64,6 +64,22 @@ const { saveSoon, getConnectedPhoneWorkers, removePhoneWorker, syncSessionPhoneS
     worker.detectorState = state;
     emitState(code);
   });
+  socket.on("phone:greeting_status", (payload = {}) => {
+    const { code, role } = socket.data;
+    if (role !== "phone" || !code) return;
+    const session = sessions.get(code);
+    const worker = session?.phoneWorkers?.find(item => item.socketId === socket.id);
+    if (!worker) return;
+    worker.greetingStatus = {
+      ok: payload?.ok === true,
+      profileId: Number(payload?.profileId) || 0,
+      profileName: String(payload?.profileName || "").slice(0, 100),
+      detail: String(payload?.detail || "").slice(0, 160),
+      at: Date.now()
+    };
+    saveSoon(code);
+    emitState(code);
+  });
   socket.on("blocked-numbers:change", async (payload = {}) => {
     const code = socket.data.code;
     const role = socket.data.role;

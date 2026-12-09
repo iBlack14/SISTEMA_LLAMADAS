@@ -92,7 +92,7 @@ const { saveSoon, getPairingSlotByToken, upsertPhoneWorker, syncSessionPhoneStat
   socket.on("session:create", openWorkspace);
 
 
-  socket.on("session:join", ({ code, role, token, deviceName, deviceId, dashboardClientId }) => {
+  socket.on("session:join", ({ code, role, token, deviceName, deviceId, dashboardClientId, appVersion, appVersionCode, greetingSupport }) => {
     if (!code || !role) return;
 
     const normalizedCode = String(code).toUpperCase().trim();
@@ -158,7 +158,10 @@ const { saveSoon, getPairingSlotByToken, upsertPhoneWorker, syncSessionPhoneStat
       const worker = upsertPhoneWorker(session, {
         socketId: socket.id,
         deviceId: deviceId || "web-phone",
-        deviceName: deviceName || "Android bridge"
+        deviceName: deviceName || "Android bridge",
+        appVersion: String(appVersion || "").slice(0, 32),
+        appVersionCode: Number(appVersionCode) || 0,
+        greetingSupport: greetingSupport === true
       });
       if (pairingSlot) {
         bindDeviceToPairingSlot(session, pairingSlot, {
