@@ -1355,13 +1355,18 @@ class BridgeService : Service() {
 
     // ── AUDIO BRIDGE (no root required) ──────────────────────────────────────
 
+    @Volatile private var localGreetingPlayer: MediaPlayer? = null
+
     private fun playAnsweredCallAudio() {
         val commandId = activeCommandId
         val callId = activeCallId
+        val greetingResId = GreetingAudioDecoder.selectGreetingResId()
         emitCallTrace("greeting_requested", commandId, callId)
-        VoicemailDetector.playGreeting { routed, reason ->
+        VoicemailDetector.playGreeting(greetingResId) { routed, reason ->
             emitCallTrace(if (routed) "greeting_routed" else "greeting_failed", commandId, callId, reason)
-            if (!routed && activeCallId == callId && lastCallState == "in_call") {
+            if (routed && activeCallId == callId && lastCallState == "in_call") {
+                startLocalGreetingMonitor(greetingResId)
+            } else if (!routed && activeCallId == callId && lastCallState == "in_call") {
                 setStatus("⚠️ Android no envió el saludo a la llamada ($reason)")
             }
         }
@@ -1370,6 +1375,49 @@ class BridgeService : Service() {
 
     private fun stopAnsweredCallAudio() {
         VoicemailDetector.stopGreeting()
+        stopLocalGreetingMonitor()
+    }
+
+    /** Plays the greeting locally on the phone's call audio path so the operator can hear it too. */
+    private fun startLocalGreetingMonitor(resId: Int) {
+        stopLocalGreetingMonitor()
+        try {
+            val afd = resources.openRawResourceFd(resId) ?: return
+            val player = MediaPlayer()
+            localGreetingPlayer = player
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            afd.use { descriptor ->
+                player.setDataSource(descriptor.fileDescriptor, descriptor.startOffset, descriptor.length)
+            }
+            player.setOnCompletionListener { mp ->
+                if (localGreetingPlayer === mp) localGreetingPlayer = null
+                try { mp.release() } catch (_: Exception) {}
+            }
+            player.setOnErrorListener { mp, _, _ ->
+                if (localGreetingPlayer === mp) localGreetingPlayer = null
+                try { mp.release() } catch (_: Exception) {}
+                true
+            }
+            player.prepare()
+            player.start()
+        } catch (e: Exception) {
+            Log.w(TAG, "Local greeting monitor unavailable: ${e.message}")
+            stopLocalGreetingMonitor()
+        }
+    }
+
+    private fun stopLocalGreetingMonitor() {
+        val player = localGreetingPlayer
+        localGreetingPlayer = null
+        if (player != null) {
+            try { if (player.isPlaying) player.stop() } catch (_: Exception) {}
+            try { player.release() } catch (_: Exception) {}
+        }
     }
 
     /**

@@ -406,8 +406,11 @@ object VoicemailDetector {
         stop()
     }
 
-    /** Sends the bundled greeting to the cellular uplink through the Shizuku shell service. */
-    fun playGreeting(onResult: ((Boolean, String) -> Unit)? = null) {
+    /** Sends the selected greeting to the cellular uplink through the Shizuku shell service. */
+    fun playGreeting(
+        resId: Int = GreetingAudioDecoder.selectGreetingResId(),
+        onResult: ((Boolean, String) -> Unit)? = null
+    ) {
         if (onResult != null) greetingResult = onResult
         greetingRequested = true
         if (!initialized || !shizukuAuthorized()) {
@@ -429,7 +432,7 @@ object VoicemailDetector {
                 return@execute
             }
             try {
-                val pcm = GreetingAudioDecoder.decodeRawToPcm16kMono(app, R.raw.holaprueba)
+                val pcm = GreetingAudioDecoder.decodeRawToPcm16kMono(app, resId)
                 val pipe = ParcelFileDescriptor.createPipe()
                 val readFd = pipe[0]
                 val writeFd = pipe[1]

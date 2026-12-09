@@ -6,12 +6,26 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import java.io.ByteArrayOutputStream
 import java.nio.ByteOrder
+import java.util.Calendar
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 /** Decodes a raw audio resource into 16 kHz mono 16-bit PCM for cellular uplink playback. */
 internal object GreetingAudioDecoder {
+    private val PERU_TIME_ZONE: TimeZone = TimeZone.getTimeZone("America/Lima")
+
     @Volatile private var cachedResId: Int = 0
     @Volatile private var cachedPcm: ByteArray? = null
+
+    /** Selects the greeting audio resource according to Peru time (America/Lima). */
+    fun selectGreetingResId(hourOfDay: Int = peruHourOfDay()): Int = when {
+        hourOfDay < 13 -> R.raw.manana
+        hourOfDay < 18 -> R.raw.holaprueba
+        else -> R.raw.noche
+    }
+
+    internal fun peruHourOfDay(): Int =
+        Calendar.getInstance(PERU_TIME_ZONE).get(Calendar.HOUR_OF_DAY)
 
     @Synchronized
     fun decodeRawToPcm16kMono(context: Context, resId: Int): ByteArray {
