@@ -46,47 +46,151 @@ function ensureContainer() {
 
   section = document.createElement("section");
   section.id = "voiceGreetingsSection";
-  section.className = "settings-card vg-card";
+  section.className = "vg-card";
   section.innerHTML = `
     <style>
-      .vg-card { margin-top: 20px; }
-      .vg-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
-      .vg-head h3 { margin: 0; font-size: 1.08rem; }
-      .vg-sub { margin: 4px 0 0; font-size: 0.88rem; opacity: 0.8; }
-      .vg-create-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-      .vg-create-row input { flex: 1 1 220px; min-width: 180px; }
-      .vg-profiles { display: grid; gap: 14px; margin-bottom: 20px; }
-      .vg-profile { border: 1px solid rgba(128,128,128,0.22); border-radius: 10px; padding: 14px; background: rgba(128,128,128,0.04); }
-      .vg-profile-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-      .vg-profile-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
-      .vg-profile-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; }
-      .vg-tracks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-      .vg-track { border: 1px dashed rgba(128,128,128,0.3); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-      .vg-track-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.86rem; font-weight: 600; }
-      .vg-track-meta { font-size: 0.78rem; opacity: 0.78; word-break: break-all; }
-      .vg-track-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-      .vg-track audio { width: 100%; height: 32px; }
-      .vg-devices-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-      .vg-devices-table th, .vg-devices-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(128,128,128,0.18); }
-      .vg-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: rgba(59,130,246,0.15); }
-      .vg-badge.is-online { background: rgba(16,185,129,0.16); color: #059669; }
-      .vg-badge.is-offline { background: rgba(148,163,184,0.2); opacity: 0.75; }
-      .vg-btn-sm { padding: 5px 10px; font-size: 0.8rem; cursor: pointer; }
+      #voiceGreetingsSection.vg-card {
+        margin-top: 22px;
+        background: #ffffff;
+        color: #24142d;
+        border: 1px solid #e7d9ee;
+        border-radius: 16px;
+        padding: 22px;
+        box-shadow: 0 10px 28px rgba(48, 16, 62, 0.08);
+      }
+      #voiceGreetingsSection * { box-sizing: border-box; }
+      #voiceGreetingsSection .vg-head {
+        display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+        gap: 12px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid #f0e6f5;
+      }
+      #voiceGreetingsSection .vg-head h3 { margin: 0; font-size: 1.15rem; font-weight: 700; color: #24142d; }
+      #voiceGreetingsSection .vg-sub { margin: 4px 0 0; font-size: 0.86rem; color: #6a5377; }
+      #voiceGreetingsSection .vg-create-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+      #voiceGreetingsSection .vg-create-row input {
+        flex: 1 1 240px; min-width: 180px;
+      }
+      #voiceGreetingsSection input[type="text"],
+      #voiceGreetingsSection input[type="number"],
+      #voiceGreetingsSection select {
+        width: 100%;
+        padding: 9px 12px;
+        border-radius: 9px;
+        border: 1px solid #d7c3e2;
+        background: #faf7fc;
+        color: #24142d;
+        font-size: 0.9rem;
+        outline: none;
+        transition: border-color .15s, box-shadow .15s;
+      }
+      #voiceGreetingsSection input:focus,
+      #voiceGreetingsSection select:focus {
+        border-color: #a21caf;
+        background: #ffffff;
+        box-shadow: 0 0 0 3px rgba(162, 28, 175, 0.14);
+      }
+      #voiceGreetingsSection .vg-btn-primary {
+        background: #a21caf;
+        color: #ffffff;
+        border: 1px solid #86198f;
+        border-radius: 9px;
+        padding: 9px 16px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background .15s;
+      }
+      #voiceGreetingsSection .vg-btn-primary:hover { background: #86198f; }
+      #voiceGreetingsSection .vg-btn-secondary {
+        display: inline-flex; align-items: center; justify-content: center;
+        background: #f6effa;
+        color: #4a1d61;
+        border: 1px solid #d7c3e2;
+        border-radius: 8px;
+        padding: 7px 13px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background .15s, border-color .15s;
+      }
+      #voiceGreetingsSection .vg-btn-secondary:hover { background: #eadcf3; border-color: #bfa0d1; }
+      #voiceGreetingsSection .vg-btn-danger {
+        background: #fef2f2;
+        color: #b91c1c;
+        border: 1px solid #fecaca;
+        border-radius: 8px;
+        padding: 7px 13px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      #voiceGreetingsSection .vg-btn-danger:hover { background: #fee2e2; }
+      #voiceGreetingsSection .vg-profiles { display: grid; gap: 16px; margin-bottom: 22px; }
+      #voiceGreetingsSection .vg-profile {
+        border: 1px solid #e6d8ee;
+        border-radius: 12px;
+        padding: 16px;
+        background: #fcfbfe;
+      }
+      #voiceGreetingsSection .vg-profile-top {
+        display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+        justify-content: space-between; margin-bottom: 12px;
+      }
+      #voiceGreetingsSection .vg-profile-top strong { font-size: 1rem; color: #24142d; }
+      #voiceGreetingsSection .vg-profile-fields {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+        gap: 12px; margin-bottom: 14px; align-items: end;
+      }
+      #voiceGreetingsSection .vg-profile-fields label {
+        display: flex; flex-direction: column; gap: 5px;
+        font-size: 0.8rem; font-weight: 600; color: #5b4368;
+      }
+      #voiceGreetingsSection .vg-tracks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+      #voiceGreetingsSection .vg-track {
+        border: 1px solid #e5d7ed;
+        border-radius: 10px;
+        padding: 12px;
+        background: #ffffff;
+        display: flex; flex-direction: column; gap: 8px;
+      }
+      #voiceGreetingsSection .vg-track-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.88rem; font-weight: 700; color: #24142d; }
+      #voiceGreetingsSection .vg-track-meta { font-size: 0.79rem; color: #6a5377; word-break: break-all; }
+      #voiceGreetingsSection .vg-track-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 2px; }
+      #voiceGreetingsSection .vg-track audio { width: 100%; height: 34px; }
+      #voiceGreetingsSection .vg-section-title { margin: 0 0 10px; font-size: 1rem; font-weight: 700; color: #24142d; }
+      #voiceGreetingsSection .vg-devices-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+      #voiceGreetingsSection .vg-devices-table th {
+        text-align: left; padding: 10px 12px; background: #f6effa; color: #4a1d61;
+        font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em;
+        border-bottom: 1px solid #e5d7ed;
+      }
+      #voiceGreetingsSection .vg-devices-table td {
+        text-align: left; padding: 10px 12px; border-bottom: 1px solid #f0e6f5; color: #24142d;
+      }
+      #voiceGreetingsSection .vg-badge {
+        display: inline-block; padding: 3px 9px; border-radius: 999px;
+        font-size: 0.74rem; font-weight: 700;
+        background: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff;
+      }
+      #voiceGreetingsSection .vg-badge.is-online { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+      #voiceGreetingsSection .vg-badge.is-offline { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+      #voiceGreetingsSection .vg-badge.is-custom { background: #dbeafe; color: #1e40af; border-color: #bfdbfe; }
     </style>
     <div class="vg-head">
       <div>
         <h3>Voces y Saludos por Horario / Celular</h3>
         <p class="vg-sub" id="vgPeruClock">Hora Perú actual: --:00</p>
       </div>
-      <button type="button" class="btn-secondary vg-btn-sm" id="vgRefreshBtn">Actualizar</button>
+      <button type="button" class="vg-btn-secondary" id="vgRefreshBtn">Actualizar</button>
     </div>
     <div id="vgNotice" class="settings-notice" hidden></div>
     <form id="vgCreateForm" class="vg-create-row">
       <input type="text" id="vgNewName" placeholder="Nombre del nuevo perfil (ej. Voz 2 - Mujer)" maxlength="100" required />
-      <button type="submit" class="btn-primary vg-btn-sm">Crear perfil de voz</button>
+      <button type="submit" class="vg-btn-primary">Crear perfil de voz</button>
     </form>
     <div id="vgProfilesList" class="vg-profiles"></div>
-    <h4 style="margin: 0 0 8px;">Asignación por celular</h4>
+    <h4 class="vg-section-title">Asignación por celular</h4>
     <div style="overflow-x: auto;">
       <table class="vg-devices-table">
         <thead>
@@ -125,16 +229,16 @@ function render() {
           <div class="vg-track" data-profile-id="${p.id}" data-slot="${slot}">
             <div class="vg-track-head">
               <span>${SLOT_LABELS[slot]}</span>
-              <span class="vg-badge">${track.hasCustom ? "Personalizado" : "Integrado APK"}</span>
+              <span class="vg-badge ${track.hasCustom ? "is-custom" : ""}">${track.hasCustom ? "Personalizado" : "Integrado APK"}</span>
             </div>
             <div class="vg-track-meta">${track.hasCustom ? escapeHtml(track.filename) : "Audio base incluido en la APK"}</div>
             ${track.hasCustom ? `<audio controls preload="none" src="${audioUrl}"></audio>` : ""}
             <div class="vg-track-actions">
-              <label class="btn-secondary vg-btn-sm" style="margin:0;">
+              <label class="vg-btn-secondary" style="margin:0;">
                 Subir MP3
                 <input type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" class="vg-upload-input" data-profile-id="${p.id}" data-slot="${slot}" hidden />
               </label>
-              ${track.hasCustom ? `<button type="button" class="btn-secondary vg-btn-sm vg-clear-audio" data-profile-id="${p.id}" data-slot="${slot}">Usar integrado</button>` : ""}
+              ${track.hasCustom ? `<button type="button" class="vg-btn-secondary vg-clear-audio" data-profile-id="${p.id}" data-slot="${slot}">Usar integrado</button>` : ""}
             </div>
           </div>
         `;
@@ -147,9 +251,9 @@ function render() {
               <strong>${escapeHtml(p.name)}</strong>
               ${p.isDefault ? '<span class="vg-badge is-online">Por defecto</span>' : ""}
             </div>
-            <div style="display:flex;gap:6px;">
-              ${!p.isDefault ? `<button type="button" class="btn-secondary vg-btn-sm vg-make-default" data-profile-id="${p.id}">Hacer por defecto</button>` : ""}
-              ${!p.isDefault ? `<button type="button" class="btn-secondary vg-btn-sm vg-delete-profile" data-profile-id="${p.id}">Eliminar</button>` : ""}
+            <div style="display:flex;gap:8px;">
+              ${!p.isDefault ? `<button type="button" class="vg-btn-secondary vg-make-default" data-profile-id="${p.id}">Hacer por defecto</button>` : ""}
+              ${!p.isDefault ? `<button type="button" class="vg-btn-danger vg-delete-profile" data-profile-id="${p.id}">Eliminar</button>` : ""}
             </div>
           </div>
           <div class="vg-profile-fields">
@@ -165,8 +269,8 @@ function render() {
             <label>Noche desde (hora Perú)
               <input type="number" class="vg-input-night" min="1" max="23" value="${p.nightHour}" />
             </label>
-            <div style="display:flex;align-items:flex-end;">
-              <button type="button" class="btn-primary vg-btn-sm vg-save-profile" data-profile-id="${p.id}">Guardar perfil</button>
+            <div>
+              <button type="button" class="vg-btn-primary vg-save-profile" data-profile-id="${p.id}">Guardar perfil</button>
             </div>
           </div>
           <div class="vg-tracks">${tracksHtml}</div>

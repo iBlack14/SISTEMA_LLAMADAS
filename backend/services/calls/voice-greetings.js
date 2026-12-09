@@ -81,6 +81,7 @@ export function getPeruHour() {
 
 export function createVoiceGreetingsService(runtime) {
   let schemaReady = false;
+  let schemaPromise = null;
 
   function requirePool() {
     const pool = runtime.persistence?.pool;
@@ -90,18 +91,38 @@ export function createVoiceGreetingsService(runtime) {
 
   async function ensureSchema() {
     const pool = requirePool();
-    if (!schemaReady) {
-      await pool.query(PROFILES_TABLE);
-      await pool.query(ASSIGNMENTS_TABLE);
-      schemaReady = true;
+    if (schemaReady) return pool;
+    if (!schemaPromise) {
+      schemaPromise = (async () => {
+        await pool.query(PROFILES_TABLE);
+        await pool.query(ASSIGNMENTS_TABLE);
+        const [rows] = await pool.query(
+          "SELECT id, is_default, morning_sha256, afternoon_sha256, night_sha256 FROM vc_voice_profiles ORDER BY is_default DESC, id ASC"
+        );
+        if (!rows.length) {
+          await pool.query(
+            "INSERT INTO vc_voice_profiles (name, mode, afternoon_hour, night_hour, is_default) VALUES (?, 'auto', 13, 18, 1)",
+            ["Voz Principal"]
+          );
+        } else {
+          // Clean up duplicate default rows if created by a concurrent first-boot race.
+          const defaultRows = rows.filter(r => r.is_default);
+          if (defaultRows.length > 1) {
+            const keepId = defaultRows[0].id;
+            for (const extra of defaultRows.slice(1)) {
+              if (!extra.morning_sha256 && !extra.afternoon_sha256 && !extra.night_sha256) {
+                await pool.execute("UPDATE vc_device_voice_assignments SET profile_id=? WHERE profile_id=?", [keepId, extra.id]);
+                await pool.execute("DELETE FROM vc_voice_profiles WHERE id=?", [extra.id]);
+              }
+            }
+          }
+        }
+        schemaReady = true;
+      })().finally(() => {
+        schemaPromise = null;
+      });
     }
-    const [[existing]] = await pool.query("SELECT id FROM vc_voice_profiles ORDER BY is_default DESC, id ASC LIMIT 1");
-    if (!existing) {
-      await pool.query(
-        "INSERT INTO vc_voice_profiles (name, mode, afternoon_hour, night_hour, is_default) VALUES (?, 'auto', 13, 18, 1)",
-        ["Voz Principal"]
-      );
-    }
+    await schemaPromise;
     return pool;
   }
 
