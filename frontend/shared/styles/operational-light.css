@@ -290,6 +290,24 @@ body:has(#contactsContent:not([hidden])) #status,
     stroke: #9c08d2 !important;
 }
 
+#contactsContent .contacts-list-label {
+    display: grid !important;
+    flex: 1 1 auto;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    gap: 3px;
+    justify-content: stretch !important;
+    align-items: start !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    text-transform: none !important;
+    letter-spacing: normal !important;
+    line-height: 1.25 !important;
+}
+
 #contactsContent .contacts-list-label strong {
     color: #35233f !important;
 }
