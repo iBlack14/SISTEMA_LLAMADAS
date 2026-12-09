@@ -23,17 +23,16 @@ test("voice audio content type follows the uploaded file extension", () => {
   assert.equal(getVoiceAudioContentType("saludo.unknown"), "application/octet-stream");
 });
 
-test("voice downloads use the current pairing token assigned to that device", () => {
+test("voice downloads use the credential type used by the current socket", () => {
   const session = {
     pairingToken: "session-token",
-    phoneWorkers: [{ id: "phone-1", pairingSlotId: "slot-1" }],
     pairingSlots: [
-      { id: "slot-1", deviceId: "phone-1", token: "current-device-token" },
-      { id: "slot-2", deviceId: "phone-2", token: "other-device-token" }
+      { id: "slot-1", deviceId: "phone-1", token: "current-slot-token" }
     ]
   };
 
-  assert.equal(getVoiceDownloadToken(session, "phone-1"), "current-device-token");
-  assert.equal(getVoiceDownloadToken(session, "phone-2"), "other-device-token");
-  assert.equal(getVoiceDownloadToken(session, "phone-3"), "session-token");
+  assert.equal(getVoiceDownloadToken(session, "slot-1"), "current-slot-token");
+  assert.equal(getVoiceDownloadToken(session, "phone-1"), "session-token");
+  assert.equal(getVoiceDownloadToken(session, ""), "session-token");
+  assert.equal(getVoiceDownloadToken(session, "unknown-slot"), "session-token");
 });

@@ -101,12 +101,11 @@ export function isValidVoiceAudioSignature(session, sessionCode, profileId, slot
   return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(candidate));
 }
 
-export function getVoiceDownloadToken(session, deviceId) {
-  const cleanDeviceId = String(deviceId || "").trim();
-  const worker = session?.phoneWorkers?.find(item => String(item.id || "").trim() === cleanDeviceId);
-  const slot = (session?.pairingSlots || []).find(item =>
-    item.id === worker?.pairingSlotId || item.deviceId === cleanDeviceId
-  );
+export function getVoiceDownloadToken(session, pairingSlotId = "") {
+  const cleanSlotId = String(pairingSlotId || "").trim();
+  const slot = cleanSlotId
+    ? (session?.pairingSlots || []).find(item => item.id === cleanSlotId)
+    : null;
   return String(slot?.token || session?.pairingToken || "");
 }
 
@@ -396,7 +395,7 @@ export function createVoiceGreetingsService(runtime) {
     return { deviceId: cleanDeviceId, profileId: parsedProfileId };
   }
 
-  async function getDeviceConfig(deviceId, sessionCode = "") {
+  async function getDeviceConfig(deviceId, sessionCode = "", pairingSlotId = "") {
     const pool = await ensureSchema();
     const profiles = await listProfiles();
     const defaultProfile = profiles.find(p => p.isDefault) || profiles[0];
@@ -428,7 +427,7 @@ export function createVoiceGreetingsService(runtime) {
     return {
       profileId: profile.id,
       profileName: profile.name,
-      downloadToken: getVoiceDownloadToken(session, cleanDeviceId),
+      downloadToken: getVoiceDownloadToken(session, pairingSlotId),
       mode: profile.mode,
       afternoonHour: profile.afternoonHour,
       nightHour: profile.nightHour,
@@ -443,7 +442,7 @@ export function createVoiceGreetingsService(runtime) {
   async function emitToSocket(socket, sessionCode, deviceId) {
     try {
       if (!socket?.connected) return;
-      const config = await getDeviceConfig(deviceId, sessionCode);
+      const config = await getDeviceConfig(deviceId, sessionCode, socket.data?.pairingSlotId);
       socket.emit("greeting:config", config);
     } catch (error) {
       console.warn("[VOICE_GREETINGS] No se pudo enviar greeting:config:", error.message);
