@@ -1,5 +1,5 @@
 import multer from "multer";
-import { createVoiceGreetingsService, getPeruHour, isValidVoiceAudioSignature, VOICE_SLOTS } from "../services/calls/voice-greetings.js";
+import { createVoiceGreetingsService, getPeruHour, getVoiceAudioContentType, isValidVoiceAudioSignature, VOICE_SLOTS } from "../services/calls/voice-greetings.js";
 
 const ALLOWED_AUDIO_EXTENSIONS = /\.(mp3|wav|m4a|ogg|aac)$/i;
 const MAX_AUDIO_SIZE = 5 * 1024 * 1024;
@@ -118,7 +118,7 @@ export function registerVoiceGreetings(runtime) {
       const audio = await service.getProfileAudio(req.params.id, slot);
       if (!audio) return res.status(404).json({ ok: false, error: "No hay audio personalizado en este tramo." });
       res.setHeader("Cache-Control", "no-store");
-      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Content-Type", getVoiceAudioContentType(audio.filename));
       return res.send(audio.buffer);
     } catch (error) { return fail(res, error); }
   });
@@ -151,7 +151,7 @@ export function registerVoiceGreetings(runtime) {
       if (!audio) return res.status(404).json({ ok: false, error: "Audio no encontrado" });
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("ETag", `"${audio.sha256}"`);
-      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Content-Type", getVoiceAudioContentType(audio.filename));
       return res.send(audio.buffer);
     } catch (error) { return fail(res, error); }
   });

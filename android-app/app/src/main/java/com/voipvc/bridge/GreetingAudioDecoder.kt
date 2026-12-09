@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 /** Decodes a raw or downloaded audio greeting into 16 kHz mono 16-bit PCM for cellular uplink playback. */
 internal object GreetingAudioDecoder {
     data class GreetingSelection(val resId: Int, val customFile: File?, val cacheKey: String)
+    private data class TrackDownload(val slot: String, val sha256: String, val path: String, val filename: String)
 
     private const val TAG = "GreetingDecoder"
     private const val PREFS_NAME = "voip_greeting_prefs"
@@ -66,7 +67,8 @@ internal object GreetingAudioDecoder {
         }
         val sha256 = prefs.getString("${slot}_sha256", "").orEmpty()
         if (profileId > 0 && sha256.isNotBlank()) {
-            val file = trackFile(context, profileId, slot, sha256)
+            val filename = prefs.getString("${slot}_filename", "").orEmpty()
+            val file = trackFile(context, profileId, slot, sha256, filename)
             if (file.isFile && file.length() > 0L) {
                 return GreetingSelection(fallbackResId, file, "file:${sha256}")
             }
@@ -97,24 +99,27 @@ internal object GreetingAudioDecoder {
                     .putInt("night_hour", nightHour)
 
                 val slots = listOf("morning", "afternoon", "night")
-                val downloads = mutableListOf<Triple<String, String, String>>()
+                val downloads = mutableListOf<TrackDownload>()
                 for (slot in slots) {
                     val track = tracks?.optJSONObject(slot)
                     val hasCustom = track?.optBoolean("hasCustom", false) == true
                     val sha256 = track?.optString("sha256", "").orEmpty()
                     val path = track?.optString("path", "").orEmpty()
                     if (hasCustom && sha256.isNotBlank()) {
+                        val filename = track?.optString("filename", "").orEmpty()
                         editor.putString("${slot}_sha256", sha256)
-                        if (path.isNotBlank()) downloads.add(Triple(slot, sha256, path))
+                        editor.putString("${slot}_filename", filename)
+                        if (path.isNotBlank()) downloads.add(TrackDownload(slot, sha256, path, filename))
                     } else {
                         editor.remove("${slot}_sha256")
+                        editor.remove("${slot}_filename")
                     }
                 }
                 editor.apply()
 
                 val results = JSONObject()
-                for ((slot, sha256, path) in downloads) {
-                    val target = trackFile(appContext, profileId, slot, sha256)
+                for ((slot, sha256, path, filename) in downloads) {
+                    val target = trackFile(appContext, profileId, slot, sha256, filename)
                     results.put(slot, if (target.isFile && target.length() > 0L) {
                         "cached"
                     } else {
@@ -143,10 +148,15 @@ internal object GreetingAudioDecoder {
         }
     }
 
-    private fun trackFile(context: Context, profileId: Int, slot: String, sha256: String): File {
+    internal fun audioFileExtension(filename: String): String {
+        val extension = filename.substringAfterLast('.', "").lowercase()
+        return extension.takeIf { it in setOf("mp3", "wav", "m4a", "ogg", "aac") } ?: "mp3"
+    }
+
+    private fun trackFile(context: Context, profileId: Int, slot: String, sha256: String, filename: String): File {
         val dir = File(context.filesDir, "greetings")
         if (!dir.exists()) dir.mkdirs()
-        return File(dir, "profile_${profileId}_${slot}_${sha256}.mp3")
+        return File(dir, "profile_${profileId}_${slot}_${sha256}.${audioFileExtension(filename)}")
     }
 
     private fun downloadTrack(

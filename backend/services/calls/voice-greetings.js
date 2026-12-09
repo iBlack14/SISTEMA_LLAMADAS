@@ -3,6 +3,17 @@ import crypto from "crypto";
 export const VOICE_SLOTS = ["morning", "afternoon", "night"];
 export const VOICE_MODES = ["auto", "morning", "afternoon", "night"];
 
+export function getVoiceAudioContentType(filename) {
+  const extension = String(filename || "").split(".").pop()?.toLowerCase();
+  return ({
+    mp3: "audio/mpeg",
+    wav: "audio/wav",
+    m4a: "audio/mp4",
+    ogg: "audio/ogg",
+    aac: "audio/aac"
+  })[extension] || "application/octet-stream";
+}
+
 const PROFILES_TABLE = `CREATE TABLE IF NOT EXISTS vc_voice_profiles (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(100) NOT NULL,
@@ -398,6 +409,7 @@ export function createVoiceGreetingsService(runtime) {
       const signature = createVoiceAudioSignature(session?.dashboardToken, sessionCode, profile.id, slot);
       return {
         hasCustom: track.hasCustom,
+        filename: track.filename,
         sha256: track.sha256,
         path: track.hasCustom && sessionCode
           ? `/api/session/${encodeURIComponent(sessionCode)}/voice-audio/${profile.id}/${slot}${signature ? `?sig=${signature}` : ""}`
