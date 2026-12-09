@@ -1,4 +1,5 @@
 import { apiFetch, requireLogin } from "../../auth/auth-session.js";
+import { shortDeviceId } from "../../../shared/device-id.js";
 
 let initialized = false;
 let state = { peruHour: 0, profiles: [], devices: [] };
@@ -307,8 +308,8 @@ function render() {
         ).join("");
         return `
           <tr>
-            <td>${escapeHtml(d.displayId || "—")}</td>
-            <td><strong>${escapeHtml(d.deviceName || d.deviceId)}</strong><br><span class="vg-device-id">${escapeHtml(d.deviceId)}</span></td>
+            <td><strong>${escapeHtml(d.position || d.displayId || "—")}</strong></td>
+            <td><strong>${escapeHtml(d.deviceName || d.deviceId)}</strong><br><span class="vg-device-id">${escapeHtml(shortDeviceId(d.deviceId) || d.deviceId)}</span></td>
             <td><span class="vg-badge ${d.connected ? "is-online" : "is-offline"}">${d.connected ? "Conectado" : "Desconectado"}</span></td>
             <td>
               <select class="vg-device-select" data-device-id="${escapeHtml(d.deviceId)}">${opts}</select>

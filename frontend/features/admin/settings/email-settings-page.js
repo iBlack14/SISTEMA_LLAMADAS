@@ -1,5 +1,5 @@
 import { apiFetch, requireLogin } from "../../auth/auth-session.js";
-import { initVoiceGreetingsPage } from "./voice-greetings-page.js?v=20261209-vg3";
+import { initVoiceGreetingsPage } from "./voice-greetings-page.js?v=20261209-vg4";
 
 let initialized = false;
 

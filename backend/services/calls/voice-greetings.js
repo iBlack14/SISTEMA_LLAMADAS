@@ -266,9 +266,9 @@ export function createVoiceGreetingsService(runtime) {
     let dbDevices = [];
     try {
       const [rows] = await pool.query(
-        `SELECT device_id, display_id, device_name, session_code, connected
+        `SELECT device_id, position, display_id, device_name, session_code, connected
            FROM admin_network_devices
-          ORDER BY connected DESC, display_id ASC, device_name ASC`
+          ORDER BY position ASC, device_name ASC`
       );
       dbDevices = rows;
     } catch {
@@ -279,8 +279,10 @@ export function createVoiceGreetingsService(runtime) {
     for (const row of dbDevices) {
       const id = String(row.device_id || "").trim();
       if (!id) continue;
+      const pos = Number(row.position) || 0;
       byId.set(id, {
         deviceId: id,
+        position: pos ? String(pos).padStart(2, "0") : "",
         displayId: row.display_id ? String(row.display_id) : "",
         deviceName: String(row.device_name || id),
         sessionCode: String(row.session_code || ""),
@@ -302,6 +304,7 @@ export function createVoiceGreetingsService(runtime) {
         } else {
           byId.set(id, {
             deviceId: id,
+            position: String(runtime.network?.positionFor?.(id) || ""),
             displayId: String(runtime.network?.displayIdFor?.(id) || ""),
             deviceName: String(worker.name || id),
             sessionCode: code,
@@ -313,8 +316,11 @@ export function createVoiceGreetingsService(runtime) {
     }
 
     return [...byId.values()].sort((a, b) => {
+      const posA = Number(a.position) || 999999;
+      const posB = Number(b.position) || 999999;
+      if (posA !== posB) return posA - posB;
       if (a.connected !== b.connected) return a.connected ? -1 : 1;
-      return (Number(a.displayId) || 999999) - (Number(b.displayId) || 999999) || a.deviceName.localeCompare(b.deviceName);
+      return a.deviceName.localeCompare(b.deviceName);
     });
   }
 
