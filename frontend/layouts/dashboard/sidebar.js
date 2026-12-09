@@ -227,7 +227,7 @@ async function navigate(view, { history = true, scroll = true } = {}) {
         await initUsers?.();
       }
       if (view === "settings") {
-        const settings = await import("../../features/admin/settings/email-settings-page.js?v=20261119-users-ui3");
+        const settings = await import("../../features/admin/settings/email-settings-page.js?v=20261209-voice-greetings1");
         await settings.initEmailSettingsPage?.();
       }
       if (view === "voice") {

@@ -39,7 +39,7 @@ function setNotice(text, kind = "info") {
 }
 
 function ensureContainer() {
-  const settingsRoot = document.getElementById("adminSettings");
+  const settingsRoot = document.querySelector("#settingsView .settings-shell") || document.getElementById("settingsView");
   if (!settingsRoot) return null;
   let section = document.getElementById("voiceGreetingsSection");
   if (section) return section;
