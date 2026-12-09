@@ -187,7 +187,10 @@ const { saveSoon, getPairingSlotByToken, upsertPhoneWorker, syncSessionPhoneStat
     emitState(normalizedCode);
     emitCampaignState(normalizedCode);
     if (role === "dashboard") emitMessageContacts(normalizedCode);
-    if (role === "phone") network.notifyChanged();
+    if (role === "phone") {
+      network.notifyChanged();
+      void runtime.voiceGreetings?.emitToSocket(socket, normalizedCode, deviceId || "web-phone");
+    }
 
     // Linking/relinking a phone QR never starts or resumes calls. Calls are
     // dispatched only by explicit campaign actions or after a call terminal

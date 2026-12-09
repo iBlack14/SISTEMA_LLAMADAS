@@ -4,17 +4,34 @@ import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.util.Log
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.util.Calendar
 import java.util.TimeZone
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
-/** Decodes a raw audio resource into 16 kHz mono 16-bit PCM for cellular uplink playback. */
+/** Decodes a raw or downloaded audio greeting into 16 kHz mono 16-bit PCM for cellular uplink playback. */
 internal object GreetingAudioDecoder {
-    private val PERU_TIME_ZONE: TimeZone = TimeZone.getTimeZone("America/Lima")
+    data class GreetingSelection(val resId: Int, val customFile: File?, val cacheKey: String)
 
-    @Volatile private var cachedResId: Int = 0
+    private const val TAG = "GreetingDecoder"
+    private const val PREFS_NAME = "voip_greeting_prefs"
+    private val PERU_TIME_ZONE: TimeZone = TimeZone.getTimeZone("America/Lima")
+    private val downloadWorker = Executors.newSingleThreadExecutor()
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    @Volatile private var cachedKey: String = ""
     @Volatile private var cachedPcm: ByteArray? = null
 
     /** Selects the greeting audio resource according to Peru time (America/Lima). */
@@ -27,16 +44,165 @@ internal object GreetingAudioDecoder {
     internal fun peruHourOfDay(): Int =
         Calendar.getInstance(PERU_TIME_ZONE).get(Calendar.HOUR_OF_DAY)
 
+    fun resolveGreetingSelection(context: Context, hourOfDay: Int = peruHourOfDay()): GreetingSelection {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val mode = prefs.getString("mode", "auto") ?: "auto"
+        val afternoonHour = prefs.getInt("afternoon_hour", 13).coerceIn(0, 22)
+        val nightHour = prefs.getInt("night_hour", 18).coerceIn(afternoonHour + 1, 23)
+        val profileId = prefs.getInt("profile_id", 0)
+
+        val slot = when (mode) {
+            "morning", "afternoon", "night" -> mode
+            else -> when {
+                hourOfDay < afternoonHour -> "morning"
+                hourOfDay < nightHour -> "afternoon"
+                else -> "night"
+            }
+        }
+        val fallbackResId = when (slot) {
+            "morning" -> R.raw.manana
+            "night" -> R.raw.noche
+            else -> R.raw.holaprueba
+        }
+        val sha256 = prefs.getString("${slot}_sha256", "").orEmpty()
+        if (profileId > 0 && sha256.isNotBlank()) {
+            val file = trackFile(context, profileId, slot, sha256)
+            if (file.isFile && file.length() > 0L) {
+                return GreetingSelection(fallbackResId, file, "file:${sha256}")
+            }
+        }
+        return GreetingSelection(fallbackResId, null, "raw:${fallbackResId}")
+    }
+
+    fun applyRemoteConfig(context: Context, config: JSONObject, baseUrl: String, pairingToken: String) {
+        val appContext = context.applicationContext
+        downloadWorker.execute {
+            try {
+                val profileId = config.optInt("profileId", 0)
+                val mode = config.optString("mode", "auto")
+                val afternoonHour = config.optInt("afternoonHour", 13).coerceIn(0, 22)
+                val nightHour = config.optInt("nightHour", 18).coerceIn(afternoonHour + 1, 23)
+                val tracks = config.optJSONObject("tracks")
+
+                val editor = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putInt("profile_id", profileId)
+                    .putString("mode", mode)
+                    .putInt("afternoon_hour", afternoonHour)
+                    .putInt("night_hour", nightHour)
+
+                val slots = listOf("morning", "afternoon", "night")
+                val downloads = mutableListOf<Triple<String, String, String>>()
+                for (slot in slots) {
+                    val track = tracks?.optJSONObject(slot)
+                    val hasCustom = track?.optBoolean("hasCustom", false) == true
+                    val sha256 = track?.optString("sha256", "").orEmpty()
+                    val path = track?.optString("path", "").orEmpty()
+                    if (hasCustom && sha256.isNotBlank()) {
+                        editor.putString("${slot}_sha256", sha256)
+                        if (path.isNotBlank()) downloads.add(Triple(slot, sha256, path))
+                    } else {
+                        editor.remove("${slot}_sha256")
+                    }
+                }
+                editor.apply()
+
+                for ((slot, sha256, path) in downloads) {
+                    val target = trackFile(appContext, profileId, slot, sha256)
+                    if (target.isFile && target.length() > 0L) continue
+                    downloadTrack(baseUrl, path, pairingToken, sha256, target)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to apply remote greeting config: ${e.message}")
+            }
+        }
+    }
+
+    private fun trackFile(context: Context, profileId: Int, slot: String, sha256: String): File {
+        val dir = File(context.filesDir, "greetings")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "profile_${profileId}_${slot}_${sha256}.mp3")
+    }
+
+    private fun downloadTrack(baseUrl: String, path: String, token: String, expectedSha: String, target: File) {
+        val cleanBase = baseUrl.trimEnd('/')
+        if (cleanBase.isBlank() || token.isBlank()) return
+        val fullUrl = "$cleanBase$path"
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        try {
+            val request = Request.Builder()
+                .url(fullUrl)
+                .header("x-pairing-token", token)
+                .get()
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Download failed HTTP ${response.code} for $path")
+                    return
+                }
+                val bytes = response.body?.bytes() ?: return
+                if (bytes.isEmpty()) return
+                val actualSha = MessageDigest.getInstance("SHA-256")
+                    .digest(bytes)
+                    .joinToString("") { "%02x".format(it) }
+                if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                    Log.w(TAG, "SHA mismatch for $path")
+                    return
+                }
+                tmp.writeBytes(bytes)
+                if (target.exists()) target.delete()
+                tmp.renameTo(target)
+                Log.i(TAG, "Downloaded custom greeting ${target.name} (${bytes.size} bytes)")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error downloading $path: ${e.message}")
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
+    }
+
+    @Synchronized
+    fun decodeSelectionToPcm16kMono(context: Context, selection: GreetingSelection): ByteArray {
+        if (cachedKey == selection.cacheKey) {
+            cachedPcm?.let { return it }
+        }
+        val custom = selection.customFile
+        if (custom != null && custom.isFile && custom.length() > 0L) {
+            try {
+                val extractor = MediaExtractor()
+                extractor.setDataSource(custom.absolutePath)
+                val pcm = decodeExtractorToPcm16kMono(extractor)
+                cachedKey = selection.cacheKey
+                cachedPcm = pcm
+                return pcm
+            } catch (e: Exception) {
+                Log.w(TAG, "Custom file decode failed, falling back to raw: ${e.message}")
+            }
+        }
+        return decodeRawToPcm16kMono(context, selection.resId)
+    }
+
     @Synchronized
     fun decodeRawToPcm16kMono(context: Context, resId: Int): ByteArray {
-        if (cachedResId == resId) {
+        val rawKey = "raw:${resId}"
+        if (cachedKey == rawKey) {
             cachedPcm?.let { return it }
         }
         val afd = context.resources.openRawResourceFd(resId)
         val extractor = MediaExtractor()
-        var codec: MediaCodec? = null
         try {
             extractor.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            val pcm = decodeExtractorToPcm16kMono(extractor)
+            cachedKey = rawKey
+            cachedPcm = pcm
+            return pcm
+        } finally {
+            try { afd.close() } catch (_: Exception) {}
+        }
+    }
+
+    private fun decodeExtractorToPcm16kMono(extractor: MediaExtractor): ByteArray {
+        var codec: MediaCodec? = null
+        try {
             var trackIndex = -1
             var trackFormat: MediaFormat? = null
             for (i in 0 until extractor.trackCount) {
@@ -108,15 +274,11 @@ internal object GreetingAudioDecoder {
                 }
             }
 
-            val pcm16k = toMono16k(rawPcm.toByteArray(), sampleRate, channelCount)
-            cachedResId = resId
-            cachedPcm = pcm16k
-            return pcm16k
+            return toMono16k(rawPcm.toByteArray(), sampleRate, channelCount)
         } finally {
             try { codec?.stop() } catch (_: Exception) {}
             try { codec?.release() } catch (_: Exception) {}
             try { extractor.release() } catch (_: Exception) {}
-            try { afd.close() } catch (_: Exception) {}
         }
     }
 
