@@ -1,0 +1,797 @@
+/* Panel de llamadas: voces y saludos por horario / celular.
+   Usa la misma paleta clara de Reserva de contacto y Panel de bloqueos. */
+
+body:has(#callPanelView:not([hidden])) {
+  background: #f5f1f8 !important;
+}
+
+body:has(#callPanelView:not([hidden])) .app-background-overlay {
+  display: none;
+}
+
+body:has(#callPanelView:not([hidden])) .panel {
+  background: #fff !important;
+  border: 1px solid #e8dfec !important;
+  border-radius: 18px;
+  box-shadow: none;
+}
+
+body:has(#callPanelView:not([hidden])) #status {
+  background: #f8f5fa !important;
+  border: 1px solid #e8dfec !important;
+  box-shadow: none;
+}
+
+body:has(#callPanelView:not([hidden])) #statusText {
+  color: #796c81 !important;
+}
+
+#callPanelView {
+  width: 100%;
+  min-width: 0;
+  margin: 20px 0 0;
+  padding: 26px;
+  color: #35233f !important;
+  background: #fff;
+  border: 1px solid #e5d2ec;
+  border-top: 3px solid #b51eb9;
+  border-radius: 18px;
+  box-shadow: 0 8px 26px rgba(121, 37, 142, 0.06);
+  font-family: "Outfit", sans-serif;
+}
+
+#callPanelView[hidden],
+#callPanelView [hidden] {
+  display: none !important;
+}
+
+#callPanelView *,
+#callPanelView *::before,
+#callPanelView *::after {
+  box-sizing: border-box;
+}
+
+/* ── Encabezado ───────────────────────────────────────── */
+#callPanelView .call-panel-nav {
+  margin-bottom: 18px;
+}
+
+#callPanelView .call-panel-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 42px;
+  margin: 0;
+  padding: 9px 15px;
+  border: 1px solid #d6b6e3 !important;
+  border-radius: 10px !important;
+  background: #fbf6fd !important;
+  color: #79258e !important;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+#callPanelView .call-panel-back:hover {
+  background: #eed5f7 !important;
+  border-color: #9c08d2 !important;
+}
+
+#callPanelView .call-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 22px;
+  margin-bottom: 22px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid #eee3f2;
+}
+
+#callPanelView .call-panel-title-wrap {
+  min-width: 0;
+}
+
+#callPanelView .call-panel-eyebrow {
+  display: inline-block;
+  margin-bottom: 7px;
+  color: #b51eb9 !important;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+#callPanelView .call-panel-header h2 {
+  margin: 0 0 7px;
+  color: #35233f !important;
+  font-size: 27px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+#callPanelView .call-panel-header p {
+  max-width: 64ch;
+  margin: 0;
+  color: #796c81 !important;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+#callPanelView .call-panel-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+#callPanelView .call-panel-clock {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 9px 14px;
+  border: 1px solid #e5d2ec;
+  border-radius: 999px;
+  background: #f8f5fa;
+  color: #79258e !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#callPanelView .call-panel-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  margin: 0;
+  padding: 9px 14px;
+  border: 1px solid #d6b6e3 !important;
+  border-radius: 10px !important;
+  background: #fff !important;
+  color: #79258e !important;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+#callPanelView .call-panel-refresh:hover {
+  background: #f3e8ff !important;
+  border-color: #bfa0d1 !important;
+}
+
+#callPanelView .call-panel-refresh:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* ── Estructura interna ───────────────────────────────── */
+#callPanelSection.cp-card {
+  display: grid;
+  gap: 20px;
+}
+
+#callPanelView .cp-notice {
+  margin: 0;
+  padding: 11px 14px;
+  border: 1px solid #e5d7ed;
+  border-radius: 10px;
+  background: #faf7fc;
+  color: #4a1d61 !important;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+#callPanelView .cp-notice.is-success {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534 !important;
+}
+
+#callPanelView .cp-notice.is-error {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c !important;
+}
+
+#callPanelView .cp-notice.is-info {
+  border-color: #e5d7ed;
+  background: #faf7fc;
+  color: #4a1d61 !important;
+}
+
+#callPanelView .cp-create-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid #ecdff2;
+  border-radius: 14px;
+  background: #fbf7fd;
+}
+
+#callPanelView .cp-section-copy {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+#callPanelView .cp-section-copy h3,
+#callPanelView .cp-section-title {
+  margin: 0 0 5px;
+  color: #35233f !important;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+#callPanelView .cp-section-copy p,
+#callPanelView .cp-section-sub {
+  max-width: 58ch;
+  margin: 0;
+  color: #796c81 !important;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+#callPanelView .cp-create-row {
+  display: flex;
+  flex: 1 1 380px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+#callPanelView .cp-create-row input {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+/* ── Campos y botones ─────────────────────────────────── */
+#callPanelView input[type="text"],
+#callPanelView input[type="number"],
+#callPanelView select {
+  width: 100%;
+  min-height: 42px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid #d7c3e2 !important;
+  border-radius: 9px !important;
+  background: #fff !important;
+  color: #24142d !important;
+  -webkit-text-fill-color: #24142d !important;
+  font: inherit;
+  font-size: 13.5px;
+  outline: none;
+  box-shadow: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#callPanelView select option {
+  background: #fff !important;
+  color: #24142d !important;
+}
+
+#callPanelView input::placeholder {
+  color: #8c7a94 !important;
+  -webkit-text-fill-color: #8c7a94 !important;
+  opacity: 1 !important;
+}
+
+#callPanelView input:focus,
+#callPanelView select:focus {
+  border-color: #a21caf !important;
+  box-shadow: 0 0 0 3px rgba(162, 28, 175, 0.14);
+}
+
+#callPanelView .cp-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  margin: 0;
+  padding: 10px 16px;
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: linear-gradient(135deg, #9c08d2 0%, #f000a9 100%) !important;
+  color: #fff !important;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 5px 15px rgba(156, 8, 210, 0.2) !important;
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+#callPanelView .cp-btn-primary:hover {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+}
+
+#callPanelView .cp-btn-secondary,
+#callPanelView .cp-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid #d7c3e2 !important;
+  border-radius: 8px !important;
+  background: #fff !important;
+  color: #5b2a70 !important;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+#callPanelView .cp-btn-secondary:hover,
+#callPanelView .cp-upload-btn:hover {
+  background: #f3e8ff !important;
+  border-color: #bfa0d1 !important;
+}
+
+#callPanelView .cp-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid #fecaca !important;
+  border-radius: 8px !important;
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 0.15s ease;
+}
+
+#callPanelView .cp-btn-danger:hover {
+  background: #fee2e2 !important;
+}
+
+#callPanelView button:focus-visible,
+#callPanelView input:focus-visible,
+#callPanelView select:focus-visible,
+#callPanelView .cp-upload-btn:focus-within {
+  outline: 3px solid #c08ad1;
+  outline-offset: 2px;
+}
+
+#callPanelView .cp-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Perfiles ─────────────────────────────────────────── */
+#callPanelView .cp-profiles {
+  display: grid;
+  gap: 16px;
+}
+
+#callPanelView .cp-profile {
+  padding: 18px;
+  border: 1px solid #e6d8ee;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 3px 12px rgba(98, 35, 116, 0.04);
+}
+
+#callPanelView .cp-profile-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #f0e6f5;
+}
+
+#callPanelView .cp-profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+#callPanelView .cp-avatar {
+  display: grid;
+  flex: 0 0 38px;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #9c08d2 0%, #d81b9c 100%);
+  color: #fff !important;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+#callPanelView .cp-profile-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+#callPanelView .cp-profile-name strong {
+  color: #24142d !important;
+  font-size: 16px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+#callPanelView .cp-profile-name span {
+  color: #8c7a94 !important;
+  font-size: 11.5px;
+}
+
+#callPanelView .cp-profile-badges,
+#callPanelView .cp-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+#callPanelView .cp-profile-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+#callPanelView .cp-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: #5b4368 !important;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#callPanelView .cp-field-save {
+  display: flex;
+  align-items: flex-end;
+}
+
+#callPanelView .cp-field-save .cp-btn-primary {
+  width: 100%;
+}
+
+#callPanelView .cp-tracks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+#callPanelView .cp-track {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #e5d7ed;
+  border-radius: 12px;
+  background: #fdfbff;
+}
+
+#callPanelView .cp-track-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #24142d !important;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+#callPanelView .cp-slot-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#callPanelView .cp-slot-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+
+#callPanelView .cp-track-meta {
+  min-height: 18px;
+  color: #8c7a94 !important;
+  font-size: 11.5px;
+  line-height: 1.45;
+  word-break: break-all;
+}
+
+#callPanelView .cp-track audio {
+  width: 100%;
+  height: 36px;
+}
+
+#callPanelView .cp-track-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: auto;
+}
+
+#callPanelView .cp-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+#callPanelView .cp-badge-default {
+  border-color: #e9d5ff;
+  background: #f3e8ff;
+  color: #6b21a8 !important;
+}
+
+#callPanelView .cp-badge-custom {
+  border-color: #bfdbfe;
+  background: #dbeafe;
+  color: #1e40af !important;
+}
+
+#callPanelView .cp-badge-integrated {
+  border-color: #e2e8f0;
+  background: #f1f5f9;
+  color: #475569 !important;
+}
+
+#callPanelView .cp-badge-online {
+  border-color: #bbf7d0;
+  background: #dcfce7;
+  color: #166534 !important;
+}
+
+#callPanelView .cp-badge-offline {
+  border-color: #e2e8f0;
+  background: #f1f5f9;
+  color: #475569 !important;
+}
+
+#callPanelView .cp-empty {
+  padding: 30px 20px;
+  border: 1px dashed #dcc9e6;
+  border-radius: 12px;
+  background: #fdfbff;
+  color: #796c81 !important;
+  text-align: center;
+}
+
+#callPanelView .cp-empty strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #35233f !important;
+  font-size: 14px;
+}
+
+#callPanelView .cp-empty p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/* ── Asignación por celular ───────────────────────────── */
+#callPanelView .cp-devices-panel {
+  padding: 18px;
+  border: 1px solid #ecdff2;
+  border-radius: 14px;
+  background: #fbf7fd;
+}
+
+#callPanelView .cp-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+#callPanelView .cp-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: #f3e8ff;
+  color: #6b21a8 !important;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#callPanelView .cp-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #e5d2ec;
+  border-radius: 12px;
+  background: #fff;
+}
+
+#callPanelView .cp-devices-table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+#callPanelView .cp-devices-table thead tr {
+  background: linear-gradient(90deg, #9c08d2 0%, #d81b9c 100%) !important;
+}
+
+#callPanelView .cp-devices-table th {
+  padding: 12px 14px;
+  border: 0;
+  background: transparent !important;
+  color: #fff !important;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+#callPanelView .cp-devices-table td {
+  padding: 12px 14px;
+  border-top: 1px solid #f0e7f3;
+  background: #fff !important;
+  color: #35233f !important;
+  vertical-align: middle;
+  transition: background-color 0.14s ease;
+}
+
+#callPanelView .cp-devices-table tbody tr:hover td {
+  background: #faf3fd !important;
+}
+
+#callPanelView .cp-device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+#callPanelView .cp-device-pos {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: #f3e8ff;
+  color: #6b21a8 !important;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+#callPanelView .cp-device-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+#callPanelView .cp-device-name strong {
+  color: #24142d !important;
+  font-size: 13.5px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+#callPanelView .cp-device-name small {
+  color: #8c7a94 !important;
+  font-size: 11px;
+}
+
+#callPanelView .cp-devices-table select {
+  min-width: 185px;
+}
+
+#callPanelView .cp-devices-empty {
+  color: #796c81 !important;
+  text-align: center;
+}
+
+/* ── Responsive ───────────────────────────────────────── */
+@media (max-width: 760px) {
+  #callPanelView {
+    margin-top: 14px;
+    padding: 18px;
+  }
+
+  #callPanelView .call-panel-header {
+    gap: 14px;
+  }
+
+  #callPanelView .call-panel-header h2 {
+    font-size: 23px;
+  }
+
+  #callPanelView .call-panel-header-actions {
+    width: 100%;
+  }
+
+  #callPanelView .call-panel-clock {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  #callPanelView .call-panel-refresh {
+    flex: 0 1 auto;
+  }
+
+  #callPanelView .cp-create-card,
+  #callPanelView .cp-devices-panel {
+    padding: 14px;
+  }
+
+  #callPanelView .cp-create-row {
+    flex: 1 1 100%;
+    justify-content: stretch;
+  }
+
+  #callPanelView .cp-create-row input {
+    flex: 1 1 100%;
+  }
+
+  #callPanelView .cp-create-row .cp-btn-primary {
+    width: 100%;
+  }
+
+  #callPanelView .cp-profile {
+    padding: 14px;
+  }
+
+  #callPanelView .cp-profile-top {
+    align-items: flex-start;
+  }
+
+  #callPanelView .cp-profile-actions {
+    width: 100%;
+  }
+
+  #callPanelView .cp-profile-actions button {
+    flex: 1 1 auto;
+  }
+}

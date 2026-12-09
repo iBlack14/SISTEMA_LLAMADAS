@@ -30,6 +30,7 @@
   <link rel="stylesheet" href="/features/messaging/messages-light.css?v=20261127-crisp-actions" />
   <link rel="stylesheet" href="/features/reports/reports-light.css?v=20261202-contrast2" />
   <link rel="stylesheet" href="/shared/styles/operational-light.css?v=20261209-list-label-fix" />
+  <link rel="stylesheet" href="/features/calls/call-panel.css?v=20261209-callpanel1" />
   <style>
     html.auth-pending main,
     html.auth-pending #viavoxSidebar,
@@ -38,7 +39,7 @@
     }
   </style>
 
-  <script type="module" src="/layouts/dashboard/sidebar.js?v=20261209-callpanel2"></script>
+  <script type="module" src="/layouts/dashboard/sidebar.js?v=20261209-callpanel3"></script>
   <script>document.documentElement.classList.add("auth-pending");</script>
 
 </head>
@@ -694,12 +695,32 @@ I'm movin' to the Sun
       <!-- PANEL DE LLAMADAS VIEW (Voces y Saludos por Horario / Celular) -->
       <section id="callPanelView" class="call-panel-view" aria-labelledby="callPanelTitle" hidden>
         <div class="call-panel-nav">
-          <button id="callPanelBackBtn" class="secondary" type="button">← VOLVER A LLAMADAS</button>
+          <button id="callPanelBackBtn" class="call-panel-back" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+            Volver a llamadas
+          </button>
         </div>
         <header class="call-panel-header">
           <div class="call-panel-title-wrap">
-            <h2 id="callPanelTitle">Panel de Llamadas</h2>
-            <p>Configuración de voces, saludos por horario y asignación por celular.</p>
+            <span class="call-panel-eyebrow">Configuración de llamadas</span>
+            <h2 id="callPanelTitle">Panel de llamadas</h2>
+            <p>Administra las voces y saludos por horario, y asigna un perfil de voz a cada celular.</p>
+          </div>
+          <div class="call-panel-header-actions">
+            <span id="cpPeruClock" class="call-panel-clock" role="status">Hora Perú: --:00</span>
+            <button id="cpRefreshBtn" class="call-panel-refresh" type="button">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 11a9 9 0 0 1 15.5-6.2L21 7" />
+                <path d="M21 3v4h-4" />
+                <path d="M21 13a9 9 0 0 1-15.5 6.2L3 17" />
+                <path d="M3 21v-4h4" />
+              </svg>
+              Actualizar
+            </button>
           </div>
         </header>
         <div id="callPanelContent"></div>

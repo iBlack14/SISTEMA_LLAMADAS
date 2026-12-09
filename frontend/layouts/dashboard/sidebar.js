@@ -178,7 +178,7 @@ async function navigate(view, { history = true, scroll = true } = {}) {
     const templates = await import("../../features/messaging/message-templates.js?v=20261125-direct-number1");
     templates.init?.();
   } else if (view === "callpanel") {
-    const callPanel = await import("../../features/calls/call-panel.js?v=20261209-callpanel2");
+    const callPanel = await import("../../features/calls/call-panel.js?v=20261209-callpanel3");
     callPanel.initCallPanel?.();
   } else if (view === "reservations") {
     const reservations = await import("../../features/reservations/reservations-controller.js");
@@ -231,7 +231,7 @@ async function navigate(view, { history = true, scroll = true } = {}) {
         await initUsers?.();
       }
       if (view === "settings") {
-        const settings = await import("../../features/admin/settings/email-settings-page.js?v=20261209-voice-greetings4");
+        const settings = await import("../../features/admin/settings/email-settings-page.js?v=20261209-smtp-only1");
         await settings.initEmailSettingsPage?.();
       }
       if (view === "voice") {

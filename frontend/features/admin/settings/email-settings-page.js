@@ -1,5 +1,4 @@
 import { apiFetch, requireLogin } from "../../auth/auth-session.js";
-import { initVoiceGreetingsPage } from "./voice-greetings-page.js?v=20261209-vg4";
 
 let initialized = false;
 
@@ -129,7 +128,6 @@ async function verify() {
 }
 
 export async function initEmailSettingsPage() {
-  void initVoiceGreetingsPage();
   if (initialized) return;
   const form = document.getElementById("smtpSettingsForm");
   if (!form) return;

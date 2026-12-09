@@ -46,9 +46,10 @@ function fail(res, error) {
 export function registerVoiceGreetings(runtime) {
   const { app, auth } = runtime;
   const service = createVoiceGreetingsService(runtime);
+  const base = "/api/voice-greetings";
   runtime.voiceGreetings = service;
 
-  app.get("/api/admin/voice-greetings", auth.requireAdmin, async (req, res) => {
+  app.get(base, auth.requireUser, async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     try {
       const [profiles, devices] = await Promise.all([
@@ -64,14 +65,14 @@ export function registerVoiceGreetings(runtime) {
     } catch (error) { return fail(res, error); }
   });
 
-  app.post("/api/admin/voice-greetings/profiles", auth.requireAdmin, auth.csrf, async (req, res) => {
+  app.post(`${base}/profiles`, auth.requireUser, auth.csrf, async (req, res) => {
     try {
       const profile = await service.createProfile(req.body || {});
       return res.status(201).json({ ok: true, profile });
     } catch (error) { return fail(res, error); }
   });
 
-  app.put("/api/admin/voice-greetings/profiles/:id", auth.requireAdmin, auth.csrf, async (req, res) => {
+  app.put(`${base}/profiles/:id`, auth.requireUser, auth.csrf, async (req, res) => {
     try {
       const profile = await service.updateProfile(req.params.id, req.body || {});
       void service.emitToAllPhones();
@@ -79,7 +80,7 @@ export function registerVoiceGreetings(runtime) {
     } catch (error) { return fail(res, error); }
   });
 
-  app.delete("/api/admin/voice-greetings/profiles/:id", auth.requireAdmin, auth.csrf, async (req, res) => {
+  app.delete(`${base}/profiles/:id`, auth.requireUser, auth.csrf, async (req, res) => {
     try {
       const result = await service.deleteProfile(req.params.id);
       void service.emitToAllPhones();
@@ -87,7 +88,7 @@ export function registerVoiceGreetings(runtime) {
     } catch (error) { return fail(res, error); }
   });
 
-  app.post("/api/admin/voice-greetings/profiles/:id/audio/:slot", auth.requireAdmin, auth.csrf, uploadSingleAudio, async (req, res) => {
+  app.post(`${base}/profiles/:id/audio/:slot`, auth.requireUser, auth.csrf, uploadSingleAudio, async (req, res) => {
     try {
       const slot = String(req.params.slot || "").trim().toLowerCase();
       if (!VOICE_SLOTS.includes(slot)) {
@@ -102,7 +103,7 @@ export function registerVoiceGreetings(runtime) {
     } catch (error) { return fail(res, error); }
   });
 
-  app.delete("/api/admin/voice-greetings/profiles/:id/audio/:slot", auth.requireAdmin, auth.csrf, async (req, res) => {
+  app.delete(`${base}/profiles/:id/audio/:slot`, auth.requireUser, auth.csrf, async (req, res) => {
     try {
       const slot = String(req.params.slot || "").trim().toLowerCase();
       const profile = await service.clearProfileAudio(req.params.id, slot);
@@ -111,7 +112,7 @@ export function registerVoiceGreetings(runtime) {
     } catch (error) { return fail(res, error); }
   });
 
-  app.get("/api/admin/voice-greetings/profiles/:id/audio/:slot", auth.requireAdmin, async (req, res) => {
+  app.get(`${base}/profiles/:id/audio/:slot`, auth.requireUser, async (req, res) => {
     try {
       const slot = String(req.params.slot || "").trim().toLowerCase();
       const audio = await service.getProfileAudio(req.params.id, slot);
@@ -122,7 +123,7 @@ export function registerVoiceGreetings(runtime) {
     } catch (error) { return fail(res, error); }
   });
 
-  app.put("/api/admin/voice-greetings/assignments/:deviceId", auth.requireAdmin, auth.csrf, async (req, res) => {
+  app.put(`${base}/assignments/:deviceId`, auth.requireUser, auth.csrf, async (req, res) => {
     try {
       const deviceId = decodeURIComponent(String(req.params.deviceId || ""));
       const assignment = await service.assignDeviceProfile(deviceId, req.body?.profileId);

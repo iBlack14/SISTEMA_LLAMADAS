@@ -6,7 +6,7 @@ import path from "path";
  * Se construye una vez por proceso.
  */
 export function registerPages(runtime, services) {
-runtime.app.get(["/", "/index.html", "/admin.html", "/llamadas", "/contactos", "/calendario", "/bloqueos", "/mensajes", "/reservas", "/nucleo-red", "/usuarios", "/configuracion", "/voz"], (req, res, next) => {
+runtime.app.get(["/", "/index.html", "/admin.html", "/llamadas", "/contactos", "/calendario", "/bloqueos", "/mensajes", "/panel-llamadas", "/reservas", "/nucleo-red", "/usuarios", "/configuracion", "/voz"], (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   if (!req.user) return res.redirect("/login");
   if (req.path === "/") return res.redirect("/llamadas");
