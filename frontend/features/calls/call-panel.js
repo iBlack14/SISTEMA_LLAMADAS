@@ -118,8 +118,6 @@ function renderTrack(profile, slot) {
           <input type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac" class="cp-upload-input"
             data-profile-id="${escapeHtml(profile.id)}" data-slot="${slot}" hidden />
         </label>
-        ${track.hasCustom ? `<button type="button" class="cp-btn-secondary cp-clear-audio"
-          data-profile-id="${escapeHtml(profile.id)}" data-slot="${slot}">Usar integrado</button>` : ""}
       </div>
     </div>
   `;
@@ -375,21 +373,6 @@ function bindEvents(section) {
       return;
     }
 
-    const clearButton = event.target.closest(".cp-clear-audio");
-    if (clearButton) {
-      const { profileId, slot } = clearButton.dataset;
-      clearButton.disabled = true;
-      try {
-        await json(await apiFetch(`${API_BASE}/profiles/${encodeURIComponent(profileId)}/audio/${slot}`, {
-          method: "DELETE"
-        }));
-        setNotice("Tramo restaurado al audio integrado de la APK.", "success");
-        await loadAll();
-      } catch (error) {
-        setNotice(error.message, "error");
-        clearButton.disabled = false;
-      }
-    }
   });
 
   section.addEventListener("change", async event => {

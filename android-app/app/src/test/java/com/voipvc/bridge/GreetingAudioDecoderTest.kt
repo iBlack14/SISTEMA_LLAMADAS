@@ -16,4 +16,22 @@ class GreetingAudioDecoderTest {
         assertEquals("mp3", GreetingAudioDecoder.audioFileExtension("saludo"))
         assertEquals("mp3", GreetingAudioDecoder.audioFileExtension("saludo.webm"))
     }
+
+    @Test
+    fun reportsTheFailedTrackAndDownloadReason() {
+        assertEquals(
+            "Mañana: HTTP 401; Noche: el archivo descargado no coincide con su checksum",
+            GreetingAudioDecoder.greetingDownloadDetail(
+                mapOf("morning" to "failed_http_401", "afternoon" to "downloaded", "night" to "failed_sha")
+            )
+        )
+    }
+
+    @Test
+    fun reportsSuccessfulSynchronization() {
+        assertEquals(
+            "sincronizado",
+            GreetingAudioDecoder.greetingDownloadDetail(mapOf("morning" to "cached", "night" to "downloaded"))
+        )
+    }
 }

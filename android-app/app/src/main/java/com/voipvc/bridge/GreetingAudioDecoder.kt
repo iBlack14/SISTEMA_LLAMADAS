@@ -100,6 +100,7 @@ internal object GreetingAudioDecoder {
 
                 val slots = listOf("morning", "afternoon", "night")
                 val downloads = mutableListOf<TrackDownload>()
+                val results = JSONObject()
                 for (slot in slots) {
                     val track = tracks?.optJSONObject(slot)
                     val hasCustom = track?.optBoolean("hasCustom", false) == true
@@ -109,7 +110,11 @@ internal object GreetingAudioDecoder {
                         val filename = track?.optString("filename", "").orEmpty()
                         editor.putString("${slot}_sha256", sha256)
                         editor.putString("${slot}_filename", filename)
-                        if (path.isNotBlank()) downloads.add(TrackDownload(slot, sha256, path, filename))
+                        if (path.isNotBlank()) {
+                            downloads.add(TrackDownload(slot, sha256, path, filename))
+                        } else {
+                            results.put(slot, "failed_url")
+                        }
                     } else {
                         editor.remove("${slot}_sha256")
                         editor.remove("${slot}_filename")
@@ -117,7 +122,6 @@ internal object GreetingAudioDecoder {
                 }
                 editor.apply()
 
-                val results = JSONObject()
                 for ((slot, sha256, path, filename) in downloads) {
                     val target = trackFile(appContext, profileId, slot, sha256, filename)
                     results.put(slot, if (target.isFile && target.length() > 0L) {
@@ -126,16 +130,15 @@ internal object GreetingAudioDecoder {
                         downloadTrack(baseUrl, path, tokenProvider, sha256, target)
                     })
                 }
-                val ok = results.keys().asSequence().all { key ->
-                    val value = results.optString(key, "")
-                    value == "cached" || value == "downloaded"
-                }
+                val detail = greetingDownloadDetail(results.keys().asSequence()
+                    .associateWith { key -> results.optString(key, "") })
+                val ok = detail == "sincronizado"
                 val status = JSONObject()
                     .put("ok", ok)
                     .put("profileId", profileId)
                     .put("profileName", config.optString("profileName", ""))
                     .put("tracks", results)
-                    .put("detail", if (ok) "sincronizado" else "descarga fallida")
+                    .put("detail", detail)
                 onStatus?.invoke(status)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to apply remote greeting config: ${e.message}")
@@ -151,6 +154,29 @@ internal object GreetingAudioDecoder {
     internal fun audioFileExtension(filename: String): String {
         val extension = filename.substringAfterLast('.', "").lowercase()
         return extension.takeIf { it in setOf("mp3", "wav", "m4a", "ogg", "aac") } ?: "mp3"
+    }
+
+    internal fun greetingDownloadDetail(results: Map<String, String>): String {
+        val failures = results.filterValues { it != "cached" && it != "downloaded" }
+        if (failures.isEmpty()) return "sincronizado"
+        return failures.entries.joinToString("; ") { (slot, result) ->
+            val slotName = when (slot) {
+                "morning" -> "Mañana"
+                "afternoon" -> "Tarde"
+                "night" -> "Noche"
+                else -> slot
+            }
+            val reason = when {
+                result.startsWith("failed_http_") -> "HTTP ${result.removePrefix("failed_http_")}"
+                result == "failed_url" -> "URL de descarga vacía"
+                result == "failed_network" -> "error de red o tiempo de espera"
+                result == "failed_empty" -> "el servidor devolvió el audio vacío"
+                result == "failed_sha" -> "el archivo descargado no coincide con su checksum"
+                result == "failed_write" -> "no se pudo guardar el archivo"
+                else -> result
+            }
+            "$slotName: $reason"
+        }
     }
 
     private fun trackFile(context: Context, profileId: Int, slot: String, sha256: String, filename: String): File {
