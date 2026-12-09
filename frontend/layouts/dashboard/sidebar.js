@@ -18,6 +18,7 @@ const sidebarIconShapes = {
   reservations: [["circle", { cx: "12", cy: "12", r: "9" }], ["path", { d: "M12 7v5l3 2M8 2 6 4M16 2l2 2" }]],
   blocked: [["circle", { cx: "12", cy: "12", r: "9" }], ["path", { d: "m5.6 5.6 12.8 12.8" }]],
   messages: [["path", { d: "M20 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-4 2 1.4-4A7.5 7.5 0 1 1 20 11.5Z" }], ["path", { d: "M8 11.5h.01M12 11.5h.01M16 11.5h.01" }]],
+  callpanel: [["path", { d: "M4 2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" }], ["path", { d: "M8 10h8M8 14h5" }]],
   network: [["circle", { cx: "12", cy: "5", r: "2.5" }], ["circle", { cx: "5", cy: "18", r: "2.5" }], ["circle", { cx: "19", cy: "18", r: "2.5" }], ["path", { d: "m10.8 7.2-4.6 8.6M13.2 7.2l4.6 8.6M7.5 18h9" }]],
   devices: [["rect", { x: "6", y: "2", width: "12", height: "20", rx: "2.5" }], ["path", { d: "M10 5h4M11 18h2" }]],
   users: [["path", { d: "M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" }], ["circle", { cx: "10", cy: "7", r: "4" }], ["path", { d: "M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" }]],
@@ -176,6 +177,9 @@ async function navigate(view, { history = true, scroll = true } = {}) {
     whatsapp.syncMessagesView?.();
     const templates = await import("../../features/messaging/message-templates.js?v=20261125-direct-number1");
     templates.init?.();
+  } else if (view === "callpanel") {
+    const callPanel = await import("../../features/calls/call-panel.js?v=20261209-callpanel1");
+    callPanel.initCallPanel?.();
   } else if (view === "reservations") {
     const reservations = await import("../../features/reservations/reservations-controller.js");
     reservations.initReservationsView?.();

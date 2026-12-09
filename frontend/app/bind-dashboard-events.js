@@ -26,6 +26,7 @@ function bindEvents() {
   document.getElementById("blockedNumbersBack")?.addEventListener("click", () => showPanelView("calls"));
   document.getElementById("contactsBackBtn")?.addEventListener("click", () => showPanelView("calls"));
   document.getElementById("messagesBackBtn")?.addEventListener("click", () => showPanelView("calls"));
+  document.getElementById("callPanelBackBtn")?.addEventListener("click", () => showPanelView("calls"));
   document.getElementById("blockedNumbersSearch")?.addEventListener("input", dashboardActions.renderBlockedNumbers);
   const blockedForm = document.getElementById("blockedNumberForm");
   if (blockedForm) blockedForm.onsubmit = event => {

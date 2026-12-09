@@ -56,6 +56,7 @@
       <a class="viavox-nav-item" data-view="reservations" href="/reservas">RESERVA DE CONTACTO</a>
       <a class="viavox-nav-item" data-view="blocked" href="/bloqueos">PANEL DE BLOQUEOS</a>
       <a class="viavox-nav-item" data-view="messages" href="/mensajes">PANEL DE MENSAJES</a>
+      <a class="viavox-nav-item" data-view="callpanel" href="/panel-llamadas">PANEL DE LLAMADAS</a>
       <a id="adminLink" class="viavox-nav-item" data-view="network" href="/nucleo-red" hidden>NÚCLEO DE RED</a>
       <a id="sidebarDevices" class="viavox-nav-item" data-view="devices" href="/dispositivos" hidden>DISPOSITIVOS</a>
       <a id="sidebarVoice" class="viavox-nav-item" data-view="voice" href="/voz" hidden>PANEL DE VOZ</a>
@@ -688,6 +689,20 @@ I'm movin' to the Sun
             </div>
           </section>
         </div>
+      </section>
+
+      <!-- PANEL DE LLAMADAS VIEW (Voces y Saludos por Horario / Celular) -->
+      <section id="callPanelView" class="call-panel-view" aria-labelledby="callPanelTitle" hidden>
+        <div class="call-panel-nav">
+          <button id="callPanelBackBtn" class="secondary" type="button">← VOLVER A LLAMADAS</button>
+        </div>
+        <header class="call-panel-header">
+          <div class="call-panel-title-wrap">
+            <h2 id="callPanelTitle">Panel de Llamadas</h2>
+            <p>Configuración de voces, saludos por horario y asignación por celular.</p>
+          </div>
+        </header>
+        <div id="callPanelContent"></div>
       </section>
 
       <!-- RESERVA DE CONTACTO VIEW (AGENDAS / COTIZACIONES) -->
