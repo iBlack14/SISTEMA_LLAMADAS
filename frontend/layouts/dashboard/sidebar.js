@@ -178,7 +178,7 @@ async function navigate(view, { history = true, scroll = true } = {}) {
     const templates = await import("../../features/messaging/message-templates.js?v=20261125-direct-number1");
     templates.init?.();
   } else if (view === "callpanel") {
-    const callPanel = await import("../../features/calls/call-panel.js?v=20261209-callpanel3");
+    const callPanel = await import("../../features/calls/call-panel.js?v=20261209-callpanel4");
     callPanel.initCallPanel?.();
   } else if (view === "reservations") {
     const reservations = await import("../../features/reservations/reservations-controller.js");
