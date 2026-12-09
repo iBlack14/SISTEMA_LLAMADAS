@@ -45,7 +45,9 @@ function renderPairingSlotsUi(slots) {
 function _renderPairingSlotsUiSync(slots) {
   if (!refs.pairingSlotsEl) return;
   const focus = document.activeElement;
-  const focusedSlot = refs.pairingSlotsEl.contains(focus) ? focus?.dataset.slotListSelect : null;
+  const focusedListSlot = refs.pairingSlotsEl.contains(focus) ? focus?.dataset.slotListSelect : null;
+  const focusedVoiceSlot = refs.pairingSlotsEl.contains(focus) ? focus?.dataset.slotVoiceSelect : null;
+  if (!dashboardState.voiceGreetingsLoaded) void loadVoiceGreetings();
   const openMenus = new Set([...refs.pairingSlotsEl.querySelectorAll('.call-equipment-more[open]')].map(el => el.closest('[data-slot-id]').dataset.slotId));
   refs.pairingSlotsEl.innerHTML = slots.map((slot, index) => renderSingleSlot(slot, index, dashboardState, dashboardActions)).join("")
     || '<div class="campaign-list-empty">Pulsa «Vincular equipo» para crear un QR.</div>';
@@ -53,9 +55,12 @@ function _renderPairingSlotsUiSync(slots) {
   for (const card of refs.pairingSlotsEl.querySelectorAll('[data-slot-id]')) {
     if (openMenus.has(card.dataset.slotId)) card.querySelector('.call-equipment-more')?.setAttribute('open', '');
   }
-  if (focusedSlot) {
+  if (focusedListSlot) {
     [...refs.pairingSlotsEl.querySelectorAll('[data-slot-list-select]')]
-      .find(select => select.dataset.slotListSelect === focusedSlot && !select.disabled)?.focus({ preventScroll: true });
+      .find(select => select.dataset.slotListSelect === focusedListSlot && !select.disabled)?.focus({ preventScroll: true });
+  } else if (focusedVoiceSlot) {
+    [...refs.pairingSlotsEl.querySelectorAll('[data-slot-voice-select]')]
+      .find(select => select.dataset.slotVoiceSelect === focusedVoiceSlot && !select.disabled)?.focus({ preventScroll: true });
   }
   dashboardActions.renderAssignedListsPanel();
 }
@@ -146,9 +151,18 @@ function renderSingleSlot(slot, index, state, actions) {
   const qr = state.pairQrCache?.get(pairingQrCacheKey(slot));
   const workerId = esc(slot.deviceId || "");
   const slotId = esc(slot.id);
+  const voiceData = state.voiceGreetings || { profiles: [], devices: [] };
+  const voiceProfiles = Array.isArray(voiceData.profiles) ? voiceData.profiles : [];
+  const voiceDevice = voiceData.devices?.find(d => String(d.deviceId) === String(slot.deviceId));
+  const defaultProfile = voiceProfiles.find(p => p.isDefault) || voiceProfiles[0];
+  const selectedProfileId = voiceDevice?.profileId ?? defaultProfile?.id ?? "";
+  const voiceOptions = voiceProfiles.length
+    ? voiceProfiles.map(profile => `<option value="${esc(profile.id)}" ${Number(selectedProfileId) === Number(profile.id) ? "selected" : ""}>${esc(profile.name)}</option>`).join("")
+    : `<option value="">Cargando…</option>`;
   return `<article class="pairing-slot-card call-equipment-card ${assigned ? "is-assigned" : ""}" data-slot-id="${slotId}" data-tone="${tone}">
     <div class="call-equipment-heading"><strong>Equipo ${index + 1}${assigned ? ` <small>· ID ${esc(slot.displayId || shortDeviceId(slot.deviceId))}</small>` : ""}</strong><span class="call-connection">${connected ? "Conectado" : assigned ? "Desconectado" : "QR"}</span></div>
     ${assigned ? `<label class="call-equipment-list">Lista<select data-slot-list-select="${slotId}" data-worker-id="${workerId}" data-current-list="${esc(list)}" aria-label="Lista del equipo ${index + 1}" ${busy ? "disabled" : ""}><option value="">Sin lista</option>${optionEntries.map(opt => `<option value="${esc(opt.value)}" ${opt.value === list ? "selected" : ""}>${esc(opt.label)}</option>`).join("")}</select></label>
+    <label class="call-equipment-list call-equipment-voice">Perfil de voz<select data-slot-voice-select="${slotId}" data-worker-id="${workerId}" aria-label="Perfil de voz del equipo ${index + 1}" ${voiceProfiles.length ? "" : "disabled"}>${voiceOptions}</select></label>
     <div class="call-equipment-current"><div><strong>${label}</strong><span>${busy ? esc(active?.name || worker.companyName || "Contacto") : list ? (pending > 0 ? `${pending.toLocaleString("es-PE")} contactos sin llamar` : "Sin contactos pendientes") : "Selecciona una lista"}</span><small>${busy ? esc(active?.phone || worker.phoneNumber || "") : esc(slot.deviceName || worker?.name || "")}</small></div>${busy ? `<strong class="call-equipment-duration" data-started-at="${esc(worker.answeredAt || active?.startedAt || "")}">${actions.formatSeconds(worker.answeredAt ? Math.max(0, Math.floor((Date.now() - Date.parse(worker.answeredAt)) / 1000)) : Number(worker.durationSeconds || 0))}</strong>` : ""}</div>
     <div class="call-equipment-actions"><button data-independent-pairing-slot="${slotId}" data-worker-id="${workerId}" ${!connected || !list || busy ? "disabled" : ""}>Iniciar</button><button class="secondary" data-stop-pairing-slot="${slotId}" data-worker-id="${workerId}" ${!connected || paused ? "disabled" : ""}>Detener</button><button class="secondary" data-hangup-pairing-slot="${slotId}" data-worker-id="${workerId}" ${busy ? "" : "disabled"}>Colgar</button></div>
     <div class="call-equipment-detector" data-detector="${esc(detectorTone)}" role="status"><span>Buzón de voz</span><strong>${esc(detectorLabel)}</strong></div>
@@ -266,5 +280,76 @@ async function deletePairingQr(slotId) {
     setStatus(error.message || "No se pudo eliminar el QR.", true);
   }
 }
-return { loadPairingData, createPairingQr, deletePairingQr, renderPairingSlotsOnly, updatePairingSlotsFromState, renderPairingSlotsGranular };
+let voiceLoadPromise = null;
+async function loadVoiceGreetings(force = false) {
+  if (!force && dashboardState.voiceGreetingsLoaded) return dashboardState.voiceGreetings;
+  if (voiceLoadPromise && !force) return voiceLoadPromise;
+  voiceLoadPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/voice-greetings`, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        dashboardState.voiceGreetings = {
+          profiles: Array.isArray(data.profiles) ? data.profiles : [],
+          devices: Array.isArray(data.devices) ? data.devices : []
+        };
+        dashboardState.voiceGreetingsLoaded = true;
+        renderPairingSlotsOnly();
+      }
+    } catch {
+      // Ignorar error transitorio; se reintentará en la siguiente carga.
+    } finally {
+      voiceLoadPromise = null;
+    }
+    return dashboardState.voiceGreetings;
+  })();
+  return voiceLoadPromise;
+}
+
+async function assignWorkerVoiceProfile(deviceId, profileIdValue, selectEl) {
+  const profileId = Number(profileIdValue);
+  if (!deviceId || !Number.isInteger(profileId) || profileId <= 0) return;
+  if (selectEl) selectEl.disabled = true;
+  try {
+    const res = await fetch(`${API_BASE}/api/voice-greetings/assignments/${encodeURIComponent(deviceId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profileId })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || "No se pudo asignar el perfil de voz.");
+    }
+    const current = dashboardState.voiceGreetings || { profiles: [], devices: [] };
+    const nextDevices = [...current.devices];
+    const idx = nextDevices.findIndex(d => String(d.deviceId) === String(deviceId));
+    if (idx >= 0) nextDevices[idx] = { ...nextDevices[idx], profileId };
+    else nextDevices.push({ deviceId, profileId });
+    dashboardState.voiceGreetings = { ...current, devices: nextDevices };
+    dashboardState.voiceGreetingsLoaded = true;
+    const profileName = current.profiles.find(p => Number(p.id) === profileId)?.name || "Perfil";
+    setStatus(`Perfil de voz "${profileName}" asignado al equipo.`, true);
+  } catch (error) {
+    setStatus(error.message || "No se pudo asignar el perfil de voz.", false);
+  } finally {
+    if (selectEl) selectEl.disabled = false;
+    renderPairingSlotsOnly();
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("voice-greetings-updated", (event) => {
+    const detail = event?.detail;
+    if (detail && Array.isArray(detail.profiles)) {
+      dashboardState.voiceGreetings = {
+        profiles: detail.profiles,
+        devices: Array.isArray(detail.devices) ? detail.devices : []
+      };
+      dashboardState.voiceGreetingsLoaded = true;
+      renderPairingSlotsOnly();
+    }
+  });
+}
+
+return { loadPairingData, loadVoiceGreetings, assignWorkerVoiceProfile, createPairingQr, deletePairingQr, renderPairingSlotsOnly, updatePairingSlotsFromState, renderPairingSlotsGranular };
 }

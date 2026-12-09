@@ -239,6 +239,11 @@ function bindEvents() {
     setStatus(`Registro terminado de "${listName}" eliminado. La base original se conserva.`, true);
   };
   if (refs.pairingSlotsEl) refs.pairingSlotsEl.onchange = async (event) => {
+    const voiceSelect = event.target.closest("select[data-slot-voice-select]");
+    if (voiceSelect) {
+      await dashboardActions.assignWorkerVoiceProfile?.(voiceSelect.dataset.workerId, voiceSelect.value, voiceSelect);
+      return;
+    }
     const select = event.target.closest("select[data-slot-list-select]");
     if (!select) return;
     await dashboardActions.assignWorkerList(select.dataset.slotListSelect, select.dataset.workerId, select.value, select.dataset.currentList);

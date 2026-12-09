@@ -27,7 +27,7 @@
 #callsContent .call-equipment-heading small { font-size: 12px; color: var(--calls-muted); font-weight: 500; white-space: nowrap; }
 #callsContent .call-connection { border: 1px solid #65cd8580; border-radius: 20px; background: #1b542d70; color: #b0edbf; padding: 4px 8px; font-size: 11px; white-space: nowrap; }
 #callsContent [data-tone="offline"] .call-connection { color: #d8c6e3; background: #ffffff0b; border-color: #ffffff30; }
-#callsContent .call-equipment-list { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 13px; color: var(--calls-muted); }
+#callsContent .call-equipment-list { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 13px; color: var(--calls-muted); white-space: nowrap; }
 #callsContent .call-equipment-list select { min-width: 0; width: 100%; height: 38px; margin: 0; padding: 6px 10px; color: #fff; background: #260b37; border: 1px solid #9966ae; border-radius: 8px; }
 #callsContent .call-equipment-current { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 85px; padding: 12px; border-radius: 10px; background: #ffffff08; border-left: 3px solid #66cf92; }
 #callsContent [data-tone="dialing"] .call-equipment-current { border-left-color: #ffc64b; }

@@ -275,6 +275,7 @@ async function loadAll() {
     profiles: Array.isArray(data.profiles) ? data.profiles : [],
     devices: Array.isArray(data.devices) ? data.devices : []
   };
+  window.dispatchEvent(new CustomEvent("voice-greetings-updated", { detail: state }));
   render();
 }
 
