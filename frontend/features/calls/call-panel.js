@@ -1,5 +1,5 @@
-import { apiFetch, requireLogin } from "../../auth/auth-session.js";
-import { shortDeviceId } from "../../../shared/device-id.js";
+import { apiFetch, requireLogin } from "../auth/auth-session.js";
+import { shortDeviceId } from "../../shared/device-id.js";
 
 let initialized = false;
 let state = { peruHour: 0, profiles: [], devices: [] };
