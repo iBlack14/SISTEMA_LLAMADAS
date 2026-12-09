@@ -75,17 +75,27 @@ function ensureContainer() {
         width: 100%;
         padding: 9px 12px;
         border-radius: 9px;
-        border: 1px solid #d7c3e2;
-        background: #faf7fc;
-        color: #24142d;
+        border: 1px solid #d7c3e2 !important;
+        background: #faf7fc !important;
+        color: #24142d !important;
+        -webkit-text-fill-color: #24142d !important;
         font-size: 0.9rem;
         outline: none;
         transition: border-color .15s, box-shadow .15s;
       }
+      #voiceGreetingsSection select option {
+        background: #ffffff !important;
+        color: #24142d !important;
+      }
+      #voiceGreetingsSection input::placeholder {
+        color: #7c6788 !important;
+        -webkit-text-fill-color: #7c6788 !important;
+        opacity: 1 !important;
+      }
       #voiceGreetingsSection input:focus,
       #voiceGreetingsSection select:focus {
-        border-color: #a21caf;
-        background: #ffffff;
+        border-color: #a21caf !important;
+        background: #ffffff !important;
         box-shadow: 0 0 0 3px rgba(162, 28, 175, 0.14);
       }
       #voiceGreetingsSection .vg-btn-primary {
@@ -166,7 +176,14 @@ function ensureContainer() {
         border-bottom: 1px solid #e5d7ed;
       }
       #voiceGreetingsSection .vg-devices-table td {
-        text-align: left; padding: 10px 12px; border-bottom: 1px solid #f0e6f5; color: #24142d;
+        text-align: left; padding: 10px 12px; border-bottom: 1px solid #f0e6f5;
+        color: #24142d !important; background: #ffffff !important;
+      }
+      #voiceGreetingsSection .vg-devices-table td strong {
+        color: #24142d !important;
+      }
+      #voiceGreetingsSection .vg-device-id {
+        font-size: 0.75rem; color: #6a5377 !important;
       }
       #voiceGreetingsSection .vg-badge {
         display: inline-block; padding: 3px 9px; border-radius: 999px;
@@ -291,7 +308,7 @@ function render() {
         return `
           <tr>
             <td>${escapeHtml(d.displayId || "—")}</td>
-            <td><strong>${escapeHtml(d.deviceName || d.deviceId)}</strong><br><span style="font-size:0.75rem;opacity:0.65;">${escapeHtml(d.deviceId)}</span></td>
+            <td><strong>${escapeHtml(d.deviceName || d.deviceId)}</strong><br><span class="vg-device-id">${escapeHtml(d.deviceId)}</span></td>
             <td><span class="vg-badge ${d.connected ? "is-online" : "is-offline"}">${d.connected ? "Conectado" : "Desconectado"}</span></td>
             <td>
               <select class="vg-device-select" data-device-id="${escapeHtml(d.deviceId)}">${opts}</select>
