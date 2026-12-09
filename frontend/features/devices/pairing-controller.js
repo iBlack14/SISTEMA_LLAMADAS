@@ -337,7 +337,7 @@ async function assignWorkerVoiceProfile(deviceId, profileIdValue, selectEl) {
   }
 }
 
-if (typeof window !== "undefined") {
+if (typeof window?.addEventListener === "function") {
   window.addEventListener("voice-greetings-updated", (event) => {
     const detail = event?.detail;
     if (detail && Array.isArray(detail.profiles)) {
