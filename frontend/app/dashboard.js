@@ -18,7 +18,7 @@ import { createDeviceControls } from "../features/devices/device-controls.js";
 import { createBlockedController } from "../features/blocked-numbers/blocked-controller.js";
 import { createAttemptsController } from "../features/reports/attempts-controller.js";
 import { createShiftActions } from "../features/shifts/shift-actions.js";
-import { createBindDashboardEvents } from "./bind-dashboard-events.js?v=20261119-users-ui3";
+import { createBindDashboardEvents } from "./bind-dashboard-events.js?v=20261209-callpanel1";
 import { createExportWord } from "../features/contacts/export/export-word.js";
 import { createCallController } from "../features/calls/call-controller.js";
 import { createPairingController } from "../features/devices/pairing-controller.js?v=20261203-device-ids";
