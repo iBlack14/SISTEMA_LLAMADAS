@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
 import compression from "compression";
 import { selectPendingReportContacts } from "../services/reports/report-selection.js";
+import { queryMysqlCalendarDates, queryMysqlReportsBySession, mergeArchiveAndMysqlReports } from "../services/reports/mysql-reports.js";
 import { normalizeBook, withProgress, uncalledContacts, excludeCalledPending, excludeBlockedPending, annualPhoneBlocks } from "../services/campaigns/contact-book.js";
 import {
   ensureCampaign,
@@ -98,7 +99,24 @@ runtime.app.get("/api/session/:code/reports/daily", async (req, res) => {
   }
   catch { return res.status(503).json({ ok: false, error: "No se pudo cargar el historial de reportes." }); }
 
-  const reports = services.reportData(session, from && to ? { from, to } : date).map(report => ({
+  const archiveReports = services.reportData(session, from && to ? { from, to } : date);
+  let mysqlBySession = new Map();
+  if (runtime.persistence?.pool) {
+    try {
+      mysqlBySession = await queryMysqlReportsBySession(runtime.persistence.pool, {
+        sessionCodes: [code],
+        date,
+        from,
+        to,
+        context: services.createReportContext?.() || { restrictions: new Map(), blocked: new Set() },
+        positionFor: workerId => runtime.network?.positionFor?.(workerId) || ""
+      });
+    } catch (error) {
+      console.warn("[REPORTS] Consulta directa MySQL falló:", error.code || error.message);
+      return res.status(503).json({ ok: false, error: "No se pudo consultar el historial en MySQL. Intenta nuevamente." });
+    }
+  }
+  const reports = mergeArchiveAndMysqlReports(archiveReports, mysqlBySession.get(code) || []).map(report => ({
     ...report,
     sessionCode: code,
     rows: (report.rows || []).map(row => ({
@@ -122,7 +140,18 @@ runtime.app.get("/api/session/:code/reports/calendar", async (req, res) => {
   if (year && !/^\d{4}$/.test(year)) return res.status(400).json({ ok: false, error: "Año invalido" });
   // Las marcas solo necesitan la cabecera de cada reporte, que ya está en memoria:
   // no hace falta hidratar contactos ni intentos para dibujar el calendario.
-  return res.json({ ok: true, dates: services.calendarReportDates(session, year) });
+  const dates = services.calendarReportDates(session, year);
+  if (runtime.persistence?.pool) {
+    try {
+      const mysqlDates = await queryMysqlCalendarDates(runtime.persistence.pool, { sessionCodes: [code], year });
+      for (const [d, count] of Object.entries(mysqlDates)) {
+        dates[d] = Math.max(dates[d] || 0, count);
+      }
+    } catch {
+      return res.status(503).json({ ok: false, error: "No se pudieron cargar las fechas del calendario." });
+    }
+  }
+  return res.json({ ok: true, dates });
 });
 
 // Vista de administrador: consolida los reportes de todas las cuentas.
@@ -190,9 +219,29 @@ runtime.app.get("/api/reports/all", runtime.auth.requireAdmin, async (req, res) 
     }));
     const reports = [];
     const reportContext = services.createReportContext?.() || { restrictions: new Map(), blocked: new Set() };
+    let mysqlBySession = new Map();
+    if (runtime.persistence?.pool && entries.length) {
+      try {
+        mysqlBySession = await queryMysqlReportsBySession(runtime.persistence.pool, {
+          sessionCodes: entries.map(e => e.code),
+          date,
+          from,
+          to,
+          positionFor: workerId => runtime.network?.positionFor?.(workerId) || "",
+          context: reportContext
+        });
+      } catch (error) {
+        console.warn("[REPORTS] Consulta directa MySQL (/api/reports/all) falló:", error.code || error.message);
+        throw error;
+      }
+    }
     for (const { code, session, ownerId, hasArchives } of entries) {
-      if (!hasArchives && !includesToday) continue;
-      for (const report of services.reportData(session, from && to ? { from, to } : date, reportContext)) {
+      const mysqlReports = mysqlBySession.get(code) || [];
+      if (!hasArchives && !includesToday && !mysqlReports.length) continue;
+      const archiveReports = (hasArchives || includesToday)
+        ? services.reportData(session, from && to ? { from, to } : date, reportContext)
+        : [];
+      for (const report of mergeArchiveAndMysqlReports(archiveReports, mysqlReports)) {
         reports.push({
           ...report,
           id: `${code}-${report.id}`,
@@ -236,13 +285,23 @@ runtime.app.get("/api/reports/calendar", runtime.auth.requireAdmin, async (req, 
       "SELECT user_id,session_code FROM auth_user_workspaces");
     const workspaceOwners = new Map(workspaceRows.map(row =>
       [String(row.session_code), String(row.user_id)]));
+    const matchedCodes = [];
     for (const [code, session] of runtime.sessions) {
       const ownerId = workspaceOwners.get(code) || String(session.ownerUserId || "");
       if (!ownerId || (userId && ownerId !== userId)) continue;
+      matchedCodes.push(code);
       const partial = services.calendarReportDates(session, year);
       for (const [date, count] of Object.entries(partial)) {
         dates[date] = (dates[date] || 0) + count;
       }
+    }
+    if (runtime.persistence?.pool && matchedCodes.length) {
+      try {
+        const mysqlDates = await queryMysqlCalendarDates(runtime.persistence.pool, { sessionCodes: matchedCodes, year });
+        for (const [d, count] of Object.entries(mysqlDates)) {
+          dates[d] = Math.max(dates[d] || 0, count);
+        }
+      } catch (error) { throw error; }
     }
     return res.json({ ok: true, dates });
   } catch {
