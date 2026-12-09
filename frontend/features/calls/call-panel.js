@@ -79,7 +79,7 @@ function ensureContainer() {
       <div class="cp-section-head">
         <div>
           <h3 id="cpDevicesTitle" class="cp-section-title">Asignación por celular</h3>
-          <p class="cp-section-sub">Elige qué perfil de voz usará cada celular conectado. El celular debe tener la APK 1.16 o superior para aplicar saludos personalizados.</p>
+          <p class="cp-section-sub">Elige qué perfil de voz usará cada celular conectado. El celular debe tener la APK 1.17 o superior para aplicar saludos personalizados.</p>
         </div>
         <span id="cpDevicesCount" class="cp-count">Sin celulares</span>
       </div>
