@@ -27,6 +27,7 @@ body:has(#callPanelView:not([hidden])) #statusText {
 }
 
 #callPanelView {
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
   margin: 20px 0 0;
@@ -177,7 +178,13 @@ body:has(#callPanelView:not([hidden])) #statusText {
 /* ── Estructura interna ───────────────────────────────── */
 #callPanelSection.cp-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
+  min-width: 0;
+}
+
+#callPanelView .cp-card > * {
+  min-width: 0;
 }
 
 #callPanelView .cp-notice {
@@ -247,6 +254,7 @@ body:has(#callPanelView:not([hidden])) #statusText {
 #callPanelView .cp-create-row {
   display: flex;
   flex: 1 1 380px;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
@@ -615,6 +623,7 @@ body:has(#callPanelView:not([hidden])) #statusText {
 
 /* ── Asignación por celular ───────────────────────────── */
 #callPanelView .cp-devices-panel {
+  min-width: 0;
   padding: 18px;
   border: 1px solid #ecdff2;
   border-radius: 14px;
