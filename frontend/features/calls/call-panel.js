@@ -111,7 +111,7 @@ function renderTrack(profile, slot) {
         <span class="cp-badge ${track.hasCustom ? "cp-badge-custom" : "cp-badge-integrated"}">${track.hasCustom ? "Personalizado" : "Integrado APK"}</span>
       </div>
       <div class="cp-track-meta">${track.hasCustom ? escapeHtml(track.filename || "Audio personalizado") : "Audio base incluido en la APK"}</div>
-      ${track.hasCustom ? `<audio controls preload="none" src="${audioUrl}"></audio>` : ""}
+      ${track.hasCustom ? `<audio controls preload="metadata" src="${audioUrl}"></audio>` : ""}
       <div class="cp-track-actions">
         <label class="cp-upload-btn">
           Subir MP3

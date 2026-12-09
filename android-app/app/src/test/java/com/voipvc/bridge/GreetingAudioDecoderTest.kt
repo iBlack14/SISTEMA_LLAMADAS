@@ -34,4 +34,14 @@ class GreetingAudioDecoderTest {
             GreetingAudioDecoder.greetingDownloadDetail(mapOf("morning" to "cached", "night" to "downloaded"))
         )
     }
+
+    @Test
+    fun reportsWhenAndroidCannotDecodeDownloadedAudio() {
+        assertEquals(
+            "Mañana: audio descargado, pero Android no lo puede decodificar (MediaCodec:unsupported)",
+            GreetingAudioDecoder.greetingDownloadDetail(
+                mapOf("morning" to "failed_decode:MediaCodec:unsupported")
+            )
+        )
+    }
 }

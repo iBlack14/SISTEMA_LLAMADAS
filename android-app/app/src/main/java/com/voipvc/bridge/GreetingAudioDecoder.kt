@@ -20,7 +20,12 @@ import kotlin.math.roundToInt
 
 /** Decodes a raw or downloaded audio greeting into 16 kHz mono 16-bit PCM for cellular uplink playback. */
 internal object GreetingAudioDecoder {
-    data class GreetingSelection(val resId: Int, val customFile: File?, val cacheKey: String)
+    data class GreetingSelection(
+        val resId: Int,
+        val customFile: File?,
+        val cacheKey: String,
+        val customRequired: Boolean = false
+    )
     private data class TrackDownload(val slot: String, val sha256: String, val path: String, val filename: String)
 
     private const val TAG = "GreetingDecoder"
@@ -70,8 +75,9 @@ internal object GreetingAudioDecoder {
             val filename = prefs.getString("${slot}_filename", "").orEmpty()
             val file = trackFile(context, profileId, slot, sha256, filename)
             if (file.isFile && file.length() > 0L) {
-                return GreetingSelection(fallbackResId, file, "file:${sha256}")
+                return GreetingSelection(fallbackResId, file, "file:${sha256}", customRequired = true)
             }
+            return GreetingSelection(fallbackResId, null, "missing:${sha256}", customRequired = true)
         }
         return GreetingSelection(fallbackResId, null, "raw:${fallbackResId}")
     }
@@ -125,10 +131,29 @@ internal object GreetingAudioDecoder {
 
                 for ((slot, sha256, path, filename) in downloads) {
                     val target = trackFile(appContext, profileId, slot, sha256, filename)
-                    results.put(slot, if (target.isFile && target.length() > 0L) {
+                    val downloadResult = if (target.isFile && target.length() > 0L) {
                         "cached"
                     } else {
                         downloadTrack(baseUrl, path, tokenProvider, sha256, target, downloadToken)
+                    }
+                    results.put(slot, if (downloadResult == "cached" || downloadResult == "downloaded") {
+                        try {
+                            val selection = GreetingSelection(
+                                fallbackResIdFor(slot),
+                                target,
+                                "file:$sha256",
+                                customRequired = true
+                            )
+                            check(decodeSelectionToPcm16kMono(appContext, selection).isNotEmpty()) {
+                                "El audio no contiene muestras decodificables"
+                            }
+                            downloadResult
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Custom audio decode validation failed for $slot: ${error.message}")
+                            "failed_decode:${error.javaClass.simpleName}:${error.message.orEmpty().take(60)}"
+                        }
+                    } else {
+                        downloadResult
                     })
                 }
                 val detail = greetingDownloadDetail(results.keys().asSequence()
@@ -157,6 +182,12 @@ internal object GreetingAudioDecoder {
         return extension.takeIf { it in setOf("mp3", "wav", "m4a", "ogg", "aac") } ?: "mp3"
     }
 
+    private fun fallbackResIdFor(slot: String): Int = when (slot) {
+        "morning" -> R.raw.manana
+        "night" -> R.raw.noche
+        else -> R.raw.holaprueba
+    }
+
     internal fun greetingDownloadDetail(results: Map<String, String>): String {
         val failures = results.filterValues { it != "cached" && it != "downloaded" }
         if (failures.isEmpty()) return "sincronizado"
@@ -174,6 +205,8 @@ internal object GreetingAudioDecoder {
                 result == "failed_empty" -> "el servidor devolvió el audio vacío"
                 result == "failed_sha" -> "el archivo descargado no coincide con su checksum"
                 result == "failed_write" -> "no se pudo guardar el archivo"
+                result.startsWith("failed_decode:") ->
+                    "audio descargado, pero Android no lo puede decodificar (${result.removePrefix("failed_decode:")})"
                 else -> result
             }
             "$slotName: $reason"
@@ -257,16 +290,25 @@ internal object GreetingAudioDecoder {
             cachedPcm?.let { return it }
         }
         val custom = selection.customFile
-        if (custom != null && custom.isFile && custom.length() > 0L) {
+        if (selection.customRequired) {
+            check(custom != null && custom.isFile && custom.length() > 0L) {
+                "El audio personalizado no está descargado"
+            }
             try {
                 val extractor = MediaExtractor()
-                extractor.setDataSource(custom.absolutePath)
-                val pcm = decodeExtractorToPcm16kMono(extractor)
+                val pcm = try {
+                    extractor.setDataSource(custom.absolutePath)
+                    decodeExtractorToPcm16kMono(extractor)
+                } catch (error: Exception) {
+                    try { extractor.release() } catch (_: Exception) {}
+                    throw error
+                }
+                check(pcm.isNotEmpty()) { "El audio personalizado no contiene audio decodificable" }
                 cachedKey = selection.cacheKey
                 cachedPcm = pcm
                 return pcm
             } catch (e: Exception) {
-                Log.w(TAG, "Custom file decode failed, falling back to raw: ${e.message}")
+                throw IllegalStateException("Falló la decodificación del audio personalizado: ${e.message}", e)
             }
         }
         return decodeRawToPcm16kMono(context, selection.resId)
