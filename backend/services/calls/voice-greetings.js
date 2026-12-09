@@ -101,6 +101,15 @@ export function isValidVoiceAudioSignature(session, sessionCode, profileId, slot
   return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(candidate));
 }
 
+export function getVoiceDownloadToken(session, deviceId) {
+  const cleanDeviceId = String(deviceId || "").trim();
+  const worker = session?.phoneWorkers?.find(item => String(item.id || "").trim() === cleanDeviceId);
+  const slot = (session?.pairingSlots || []).find(item =>
+    item.id === worker?.pairingSlotId || item.deviceId === cleanDeviceId
+  );
+  return String(slot?.token || session?.pairingToken || "");
+}
+
 export function getPeruHour() {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Lima",
@@ -419,6 +428,7 @@ export function createVoiceGreetingsService(runtime) {
     return {
       profileId: profile.id,
       profileName: profile.name,
+      downloadToken: getVoiceDownloadToken(session, cleanDeviceId),
       mode: profile.mode,
       afternoonHour: profile.afternoonHour,
       nightHour: profile.nightHour,

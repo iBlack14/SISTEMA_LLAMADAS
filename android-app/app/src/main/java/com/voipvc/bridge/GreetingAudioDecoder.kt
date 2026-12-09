@@ -88,6 +88,7 @@ internal object GreetingAudioDecoder {
             val profileId = config.optInt("profileId", 0)
             try {
                 val mode = config.optString("mode", "auto")
+                val downloadToken = config.optString("downloadToken", "").trim()
                 val afternoonHour = config.optInt("afternoonHour", 13).coerceIn(0, 22)
                 val nightHour = config.optInt("nightHour", 18).coerceIn(afternoonHour + 1, 23)
                 val tracks = config.optJSONObject("tracks")
@@ -127,7 +128,7 @@ internal object GreetingAudioDecoder {
                     results.put(slot, if (target.isFile && target.length() > 0L) {
                         "cached"
                     } else {
-                        downloadTrack(baseUrl, path, tokenProvider, sha256, target)
+                        downloadTrack(baseUrl, path, tokenProvider, sha256, target, downloadToken)
                     })
                 }
                 val detail = greetingDownloadDetail(results.keys().asSequence()
@@ -190,7 +191,8 @@ internal object GreetingAudioDecoder {
         path: String,
         tokenProvider: () -> String,
         expectedSha: String,
-        target: File
+        target: File,
+        downloadToken: String
     ): String {
         val cleanBase = baseUrl.trimEnd('/')
         if (cleanBase.isBlank() || path.isBlank()) return "failed_url"
@@ -199,7 +201,11 @@ internal object GreetingAudioDecoder {
         var lastError = "failed_network"
         repeat(3) { attempt ->
             try {
-                val token = tokenProvider()
+                val token = if (attempt == 0) {
+                    downloadToken.ifBlank { tokenProvider() }
+                } else {
+                    tokenProvider().ifBlank { downloadToken }
+                }
                 val requestBuilder = Request.Builder().url(fullUrl).get()
                 if (token.isNotBlank()) requestBuilder.header("x-pairing-token", token)
                 httpClient.newCall(requestBuilder.build()).execute().use { response ->
