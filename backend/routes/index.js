@@ -23,6 +23,7 @@ export function registerRoutes(runtime, services) {
   registerNetwork(runtime, services);
   registerPages(runtime, services);
   registerRecordings(runtime);
+  registerVoiceGreetings(runtime);
   registerSessionAccess(runtime, services);
   const loadSessionData = loader => async (req, res, next) => {
     const code = String(req.params.code || "").toUpperCase().trim();
@@ -55,7 +56,6 @@ export function registerRoutes(runtime, services) {
   registerMessageTemplates(runtime);
   registerMessageFilterOptions(runtime);
   registerEmail(runtime);
-  registerVoiceGreetings(runtime);
   registerCampaigns(runtime, services);
   registerServerInfo(runtime, services);
   registerApk(runtime, services);
