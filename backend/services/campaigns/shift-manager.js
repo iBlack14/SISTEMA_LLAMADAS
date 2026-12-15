@@ -24,15 +24,15 @@ function limaParts(date = new Date()) {
 export function detectWorkShift(date = new Date()) {
   const local = limaParts(date);
   const minutes = local.hour * 60 + local.minute;
-  if (minutes >= 7 * 60 && minutes < 13 * 60 + 30) {
-    return { type: "morning", label: "TURNO MAÑANA", schedule: "7:00 a. m. - 2:00 p. m.", ...local };
+  if (minutes >= 7 * 60 && minutes < 12 * 60) {
+    return { type: "morning", label: "TURNO MAÑANA", schedule: "7:00 a. m. - 12:00 p. m.", ...local };
   }
-  if (minutes >= 13 * 60 + 30 && minutes < 20 * 60 + 30) {
-    return { type: "afternoon", label: "TURNO TARDE", schedule: "1:30 p. m. - 8:30 p. m.", ...local };
+  if (minutes >= 12 * 60 && minutes < 20 * 60 + 30) {
+    return { type: "afternoon", label: "TURNO TARDE", schedule: "12:00 p. m. - 8:30 p. m.", ...local };
   }
   const next = minutes < 7 * 60
-    ? { nextLabel: "TURNO MAÑANA", nextSchedule: "7:00 a. m. - 2:00 p. m." }
-    : { nextLabel: "TURNO MAÑANA", nextSchedule: "7:00 a. m. - 2:00 p. m. (día siguiente)" };
+    ? { nextLabel: "TURNO MAÑANA", nextSchedule: "7:00 a. m. - 12:00 p. m." }
+    : { nextLabel: "TURNO MAÑANA", nextSchedule: "7:00 a. m. - 12:00 p. m. (día siguiente)" };
   return { type: "outside", label: "FUERA DE TURNO", schedule: next.nextSchedule, ...next, ...local };
 }
 
@@ -66,8 +66,8 @@ export function ensureShiftManagement(session, date = new Date()) {
   session.shiftManagement = {
     timezone: TIME_ZONE,
     schedules: {
-      morning: "07:00-14:00",
-      afternoon: "13:30-20:30"
+      morning: "07:00-12:00",
+      afternoon: "12:00-20:30"
     },
     current: existing.current || null,
     history: Array.isArray(existing.history) ? existing.history : [],

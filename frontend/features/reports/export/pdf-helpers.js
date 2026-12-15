@@ -49,7 +49,7 @@ function reportTimeBand(startedAt, shiftType = "") {
   const { hour, minute } = limaClockParts(startedAt);
   const total = hour * 60 + minute;
   const morning = [450, 480, 540, 600, 660, 720, 780, 840];
-  const afternoon = [810, 870, 930, 990, 1050, 1110, 1170, 1230];
+  const afternoon = [720, 810, 870, 930, 990, 1050, 1110, 1230];
   const boundaries = shiftType === "afternoon" ? afternoon : morning;
   const colors = ["#f9c9ea", "#e2d1f9", "#cfe0fb", "#ccefee", "#d9f1d2", "#fff1bf", "#f9dcc4"];
   for (let index = 0; index < boundaries.length - 1; index += 1) {

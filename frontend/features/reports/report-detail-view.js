@@ -238,8 +238,8 @@ function renderDetails() {
         const minute = Number(parts.find(part => part.type === "minute")?.value);
         if (!Number.isFinite(hour) || !Number.isFinite(minute)) return "";
         const minutes = hour * 60 + minute;
-        if (minutes >= 7 * 60 && minutes < 13 * 60 + 30) return "TURNO MAÑANA";
-        if (minutes >= 13 * 60 + 30 && minutes < 20 * 60 + 30) return "TURNO TARDE";
+        if (minutes >= 7 * 60 && minutes < 12 * 60) return "TURNO MAÑANA";
+        if (minutes >= 12 * 60 && minutes < 20 * 60 + 30) return "TURNO TARDE";
         return "FUERA DE TURNO";
       }).filter(Boolean));
       const teamShift = report.teamShifts?.[reportState.selectedDetailedTeam] ||
