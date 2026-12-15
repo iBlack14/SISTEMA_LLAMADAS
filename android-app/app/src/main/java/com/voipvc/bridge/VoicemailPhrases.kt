@@ -11,7 +11,42 @@ object VoicemailPhrases {
         "hola deja tu mensaje",
         "debe dejar tu mensaje",
         "debe dejar su mensaje",
-        "lo sentimos la persona"
+        "lo sentimos la persona",
+        "bienvenido a la casilla de voz",
+        "bienvenido a tu casilla de voz",
+        "bienvenido al buzon de voz",
+        "bienvenido a tu buzon de voz",
+        "has llamado a la casilla de voz",
+        "ha llamado a la casilla de voz",
+        "ha llamado al buzon de voz",
+        "ha ingresado a su casilla de voz",
+        "ingreso a su casilla de voz"
+    )
+
+    // "Casilla de voz", "buzón de voz" and their common speech-recognition variants.
+    private val explicitMailboxPattern = Regex(
+        "\\b((buzon|buson|cajilla|casilla|correo) de (voz|vos|bos|mensajes)|casilla telefonica)\\b"
+    )
+
+    private val mailboxPattern = Regex(
+        "\\b(buzon|buson|casilla|cajilla|correo de voz|contestador)\\b"
+    )
+
+    private val mailboxGreetingPattern = Regex(
+        "\\b(bienvenido|bienvenida|ha llamado|has llamado|ha marcado|has marcado|se ha comunicado|te has comunicado|ha ingresado|ingreso|ingrese)\\b"
+    )
+
+    private val leaveMessagePattern = Regex(
+        "\\b(deja|deje|dejar|graba|grabe|grabar|regraba|regrabe) (su |tu |un |el )?mensaje\\b"
+    )
+
+    private val afterTonePattern = Regex(
+        "\\b(despues del (tono|bip|beep|pitido)|despues de la (senal|tonalidad)|luego del tono|tras el tono|tras la senal|al (escuchar|oir) (el tono|la senal))\\b"
+    )
+
+    // Personal greetings such as "no puedo atender, deja tu mensaje".
+    private val personalUnavailablePattern = Regex(
+        "\\b(no puedo (atender|contestar|responder)|no estoy disponible|no me encuentro disponible)\\b"
     )
 
     private val invalidNumberPatterns = listOf(
@@ -41,6 +76,12 @@ object VoicemailPhrases {
 
         // Only clear, explicit non-existence/invalid-number wording is permanent.
         if (invalidNumberPatterns.any { it.containsMatchIn(normalized) }) return "numero_inexistente"
+
+        // Voicemail is checked before temporary operator states: carriers often say
+        // "apagado o fuera de servicio, deje su mensaje después del tono" when the
+        // call actually landed in the mailbox.
+        if (isVoicemail(normalized)) return "buzon_de_voz"
+
         if (Regex("\\b(sin servicio|fuera de servicio|esta suspendido|suspendida)\\b").containsMatchIn(normalized)) {
             return "sin_servicio"
         }
@@ -48,18 +89,20 @@ object VoicemailPhrases {
         if (unavailablePatterns.any { it.containsMatchIn(normalized) } ||
             Regex("\\b(el numero|el abonado|el telefono).{0,52}\\b(esta ocupado|se encuentra ocupado|no se encuentra habilitado)\\b")
                 .containsMatchIn(normalized)) return "no_disponible"
-
-        // A short, strong operator prefix is enough for fast voicemail cut.
-        if (voicemailPrefixes.any { normalized == it || normalized.startsWith("$it ") }) return "buzon_de_voz"
-        val mailbox = Regex("\\b(buzon|casilla|cajilla|correo de voz)\\b").containsMatchIn(normalized)
-        val leaveMessage = Regex("\\b(deja|deje|dejar|graba|grabe|grabar) (su |tu |un |el )?mensaje\\b")
-            .containsMatchIn(normalized)
-        val afterTone = Regex("\\b(despues del tono|despues de la senal|al escuchar el tono)\\b")
-            .containsMatchIn(normalized)
-        if ((mailbox && (leaveMessage || normalized.contains("bienvenido"))) || (leaveMessage && afterTone)) {
-            return "buzon_de_voz"
-        }
         return null
+    }
+
+    private fun isVoicemail(normalized: String): Boolean {
+        // A short, strong operator prefix is enough for fast voicemail cut.
+        if (voicemailPrefixes.any { normalized == it || normalized.startsWith("$it ") }) return true
+        if (explicitMailboxPattern.containsMatchIn(normalized)) return true
+        val mailbox = mailboxPattern.containsMatchIn(normalized)
+        val greeting = mailboxGreetingPattern.containsMatchIn(normalized)
+        val leaveMessage = leaveMessagePattern.containsMatchIn(normalized)
+        val afterTone = afterTonePattern.containsMatchIn(normalized)
+        val personalUnavailable = personalUnavailablePattern.containsMatchIn(normalized)
+        return (mailbox && (leaveMessage || greeting || afterTone || normalized.contains("bienvenido"))) ||
+            (leaveMessage && (afterTone || personalUnavailable))
     }
 
     fun matches(text: String): Boolean = result(text) != null
