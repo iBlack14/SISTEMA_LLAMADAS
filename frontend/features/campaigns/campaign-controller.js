@@ -235,7 +235,6 @@ async function saveVoiceAgentConfig(enabled) {
 async function startCampaignRun() {
   const startButton = refs.campaignStartBtn;
   const originalText = startButton?.textContent || "Iniciar todos";
-  if (startButton?.disabled) return;
   if (startButton) {
     startButton.disabled = true;
     startButton.textContent = "Cargando base…";
