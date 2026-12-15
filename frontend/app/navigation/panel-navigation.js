@@ -6,7 +6,8 @@ export const panelPaths = {
   reservations: "/reservas",
   blocked: "/bloqueos",
   messages: "/mensajes",
-  callpanel: "/panel-llamadas"
+  callpanel: "/panel-llamadas",
+  aiagent: "/agente-ia"
 };
 
 export function showPanelView(view, { history: updateHistory = true } = {}) {
@@ -17,7 +18,8 @@ export function showPanelView(view, { history: updateHistory = true } = {}) {
     reservations: "reservationsView",
     blocked: "blockedNumbersView",
     messages: "messagesView",
-    callpanel: "callPanelView"
+    callpanel: "callPanelView",
+    aiagent: "aiAgentView"
   };
   if (!Object.hasOwn(sections, view)) return;
   for (const [name, id] of Object.entries(sections)) {

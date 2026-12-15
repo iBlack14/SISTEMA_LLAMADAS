@@ -16,6 +16,7 @@ import { registerMessageTemplates } from "./message-templates.js";
 import { registerMessageFilterOptions } from "./message-filter-options.js";
 import { registerEmail } from "./email.js";
 import { registerVoiceGreetings } from "./voice-greetings.js";
+import { registerAiAgent } from "./ai-agent.js";
 
 // El orden mantiene autenticación y autorización antes de las rutas protegidas.
 export function registerRoutes(runtime, services) {
@@ -24,6 +25,7 @@ export function registerRoutes(runtime, services) {
   registerPages(runtime, services);
   registerRecordings(runtime);
   registerVoiceGreetings(runtime);
+  registerAiAgent(runtime, services);
   registerSessionAccess(runtime, services);
   const loadSessionData = loader => async (req, res, next) => {
     const code = String(req.params.code || "").toUpperCase().trim();

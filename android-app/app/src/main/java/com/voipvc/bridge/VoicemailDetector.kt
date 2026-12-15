@@ -483,6 +483,47 @@ object VoicemailDetector {
         }
     }
 
+    internal fun playUplinkPcm(pcm: ByteArray) {
+        if (pcm.isEmpty() || !initialized || !shizukuAuthorized()) return
+        val binder = remote
+        if (binder == null || !binder.isBinderAlive) {
+            if (!binding) connect()
+            return
+        }
+        greetingWorker.execute {
+            try {
+                val pipe = ParcelFileDescriptor.createPipe()
+                val readFd = pipe[0]
+                val writeFd = pipe[1]
+                Thread({
+                    try {
+                        ParcelFileDescriptor.AutoCloseOutputStream(writeFd).use { out ->
+                            out.write(pcm)
+                            out.flush()
+                        }
+                    } catch (_: Exception) {}
+                }, "ai-uplink-writer").start()
+                val data = Parcel.obtain()
+                val reply = Parcel.obtain()
+                try {
+                    data.writeInterfaceToken(DownlinkCaptureService.DESCRIPTOR)
+                    data.writeFileDescriptor(readFd.fileDescriptor)
+                    data.writeInt(pcm.size)
+                    if (binder.transact(DownlinkCaptureService.PLAY_UPLINK, data, reply, 0)) {
+                        reply.readException()
+                        reply.readInt()
+                    }
+                } finally {
+                    try { readFd.close() } catch (_: Exception) {}
+                    data.recycle()
+                    reply.recycle()
+                }
+            } catch (error: Throwable) {
+                Log.w("BuzonDetector", "AI uplink audio failed: ${error.message}")
+            }
+        }
+    }
+
     fun stopGreeting() {
         greetingRequested = false
         greetingScheduled = false

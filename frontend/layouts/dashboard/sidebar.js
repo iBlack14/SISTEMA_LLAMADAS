@@ -19,6 +19,7 @@ const sidebarIconShapes = {
   blocked: [["circle", { cx: "12", cy: "12", r: "9" }], ["path", { d: "m5.6 5.6 12.8 12.8" }]],
   messages: [["path", { d: "M20 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-4 2 1.4-4A7.5 7.5 0 1 1 20 11.5Z" }], ["path", { d: "M8 11.5h.01M12 11.5h.01M16 11.5h.01" }]],
   callpanel: [["path", { d: "M4 2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" }], ["path", { d: "M8 10h8M8 14h5" }]],
+  aiagent: [["rect", { x: "3", y: "6", width: "18", height: "13", rx: "3" }], ["path", { d: "M12 2v4M8 12h.01M16 12h.01M9 16h6" }]],
   network: [["circle", { cx: "12", cy: "5", r: "2.5" }], ["circle", { cx: "5", cy: "18", r: "2.5" }], ["circle", { cx: "19", cy: "18", r: "2.5" }], ["path", { d: "m10.8 7.2-4.6 8.6M13.2 7.2l4.6 8.6M7.5 18h9" }]],
   devices: [["rect", { x: "6", y: "2", width: "12", height: "20", rx: "2.5" }], ["path", { d: "M10 5h4M11 18h2" }]],
   users: [["path", { d: "M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" }], ["circle", { cx: "10", cy: "7", r: "4" }], ["path", { d: "M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" }]],
@@ -63,6 +64,22 @@ let initNetwork;
 let initUsers;
 let viewRequest = 0;
 let socketLibrary;
+
+// Los estilos de Voz no bloquean la primera vista administrativa: se cargan
+// en idle tras cargar el workspace y, como máximo, al abrir esa sección.
+function loadAdminVoiceStyles() {
+  if (document.querySelector('link[data-admin-voice-styles="1"]')) return;
+  const voiceStylesheet = document.createElement("link");
+  voiceStylesheet.rel = "stylesheet";
+  voiceStylesheet.dataset.adminVoiceStyles = "1";
+  voiceStylesheet.href = "/features/admin/voice/voice.css?v=20261127-clean";
+  document.head.append(voiceStylesheet);
+  const voiceLightStylesheet = document.createElement("link");
+  voiceLightStylesheet.rel = "stylesheet";
+  voiceLightStylesheet.dataset.adminVoiceStyles = "1";
+  voiceLightStylesheet.href = "/features/admin/voice/voice-light.css?v=20261127-metrics";
+  document.head.append(voiceLightStylesheet);
+}
 
 async function ensureDocumentReady() {
   if (document.readyState !== "loading") return;
@@ -138,14 +155,8 @@ async function loadAdminWorkspace() {
     networkLightStylesheet.rel = "stylesheet";
      networkLightStylesheet.href = "/features/admin/network/network-light.css?v=20261203-state-bars-final";
     document.head.append(networkLightStylesheet);
-    const voiceStylesheet = document.createElement("link");
-    voiceStylesheet.rel = "stylesheet";
-    voiceStylesheet.href = "/features/admin/voice/voice.css?v=20261127-clean";
-    document.head.append(voiceStylesheet);
-    const voiceLightStylesheet = document.createElement("link");
-    voiceLightStylesheet.rel = "stylesheet";
-    voiceLightStylesheet.href = "/features/admin/voice/voice-light.css?v=20261127-metrics";
-    document.head.append(voiceLightStylesheet);
+    if ("requestIdleCallback" in window) window.requestIdleCallback(loadAdminVoiceStyles, { timeout: 3000 });
+    else setTimeout(loadAdminVoiceStyles, 500);
   })().catch(error => {
     adminPromise = null;
     throw error;
@@ -218,8 +229,10 @@ async function navigate(view, { history = true, scroll = true } = {}) {
   if (adminPaths[view]) {
     try {
       if (view === "network") {
-        await ensureSocketLibrary();
+        const socketReady = ensureSocketLibrary();
+        socketReady.catch(() => {});
         if (!initNetwork) initNetwork = (await import("../../features/admin/network/network-page.js?v=20261203-device-ids")).initNetworkPage;
+        await socketReady;
         await initNetwork?.();
       }
       if (view === "devices") {
@@ -235,6 +248,7 @@ async function navigate(view, { history = true, scroll = true } = {}) {
         await settings.initEmailSettingsPage?.();
       }
       if (view === "voice") {
+        loadAdminVoiceStyles();
         const voice = await import("../../features/admin/voice/voice.js?v=20261127-total-hours");
         if (request !== viewRequest) return;
         await voice.openVoicePanel(adminVoice);

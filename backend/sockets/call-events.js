@@ -268,6 +268,7 @@ export function registerCallEvents(runtime, services, socket) {
           statusSessionId: typeof payload.statusSessionId === "string" ? payload.statusSessionId.slice(0, 128) : "",
           statusSequence: Number(payload.statusSequence) || 0
         });
+        void runtime.aiCallManager?.onPhoneStateChange(code, receiptWorker, liveState);
       }
     }
     const workerQueueKey = receiptWorker ? `${code}:${receiptWorker.id}` : code;
@@ -564,6 +565,7 @@ export function registerCallEvents(runtime, services, socket) {
     if (!worker || liveWorkers.length !== 1 || liveWorkers[0].id !== worker.id) return;
     const peerId = getPeer(session, "phone");  // gets dashboardSocketId
     if (peerId) io.to(peerId).emit("audio:phone", data);
+    runtime.aiCallManager?.handlePhoneAudio(code, worker.id, data);
   });
 
   // Dashboard mic → phone speaker

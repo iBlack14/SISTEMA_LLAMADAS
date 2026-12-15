@@ -120,6 +120,7 @@ class BridgeService : Service() {
     private var greetingCallId = ""
     private val isStreaming  = AtomicBoolean(false)
     private val isPlaying    = AtomicBoolean(false)
+    private val aiCallModeActive = AtomicBoolean(false)
     private var captureJob: Job? = null
     private var playbackJob: Job? = null
     private val audioPlaybackQueue = Channel<ByteArray>(
@@ -226,7 +227,12 @@ class BridgeService : Service() {
         registerCallMonitor()
         // La voz del interlocutor capturada con Shizuku también entra en la grabación.
         VoicemailDetector.initialize(this)
-        VoicemailDetector.downlinkSink = { bytes -> callRecorder.writeDownlinkPcm(bytes) }
+        VoicemailDetector.downlinkSink = { bytes ->
+            callRecorder.writeDownlinkPcm(bytes)
+            if (aiCallModeActive.get()) {
+                socket?.emit("audio:phone", bytes)
+            }
+        }
         val filter = IntentFilter(ACTION_TELECOM_CALL_STATE)
         ContextCompat.registerReceiver(
             this,
@@ -694,6 +700,19 @@ class BridgeService : Service() {
 
         // PC-to-phone audio bridge disabled: calls run natively on the handset.
         client.on("audio:dashboard") { /* no-op */ }
+
+        // AI Agent live call bridge: recibe audio sintetizado (PCM 16kHz) y lo inyecta en la llamada.
+        client.on("ai:mode") { args ->
+            val data = args.firstOrNull() as? JSONObject
+            aiCallModeActive.set(data?.optBoolean("active", false) == true)
+        }
+        client.on("ai:uplink_audio") { args ->
+            val raw = args.firstOrNull() as? ByteArray ?: return@on
+            if (raw.isNotEmpty()) VoicemailDetector.playUplinkPcm(raw)
+        }
+        client.on("ai:stop_uplink") {
+            VoicemailDetector.stopGreeting()
+        }
 
         client.on(Socket.EVENT_DISCONNECT) {
             val reason = it.firstOrNull()?.toString().orEmpty()

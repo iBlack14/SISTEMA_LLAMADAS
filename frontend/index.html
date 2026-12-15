@@ -31,6 +31,7 @@
   <link rel="stylesheet" href="/features/reports/reports-light.css?v=20261202-contrast2" />
   <link rel="stylesheet" href="/shared/styles/operational-light.css?v=20261209-list-label-fix" />
   <link rel="stylesheet" href="/features/calls/call-panel.css?v=20261209-callpanel3" />
+  <link rel="stylesheet" href="/features/ai-agent/ai-agent.css?v=20261215-ai1" />
   <style>
     html.auth-pending main,
     html.auth-pending #viavoxSidebar,
@@ -55,6 +56,7 @@
       <a class="viavox-nav-item" data-view="contacts" href="/contactos">RUBRO Y LISTA</a>
       <a class="viavox-nav-item" data-view="calendar" href="/calendario">REPORTE/CALENDARIO</a>
       <a class="viavox-nav-item" data-view="callpanel" href="/panel-llamadas">PANEL DE LLAMADAS</a>
+      <a class="viavox-nav-item" data-view="aiagent" href="/agente-ia">AGENTE IA</a>
       <a class="viavox-nav-item" data-view="messages" href="/mensajes">PANEL DE MENSAJES</a>
       <a class="viavox-nav-item" data-view="blocked" href="/bloqueos">PANEL DE BLOQUEOS</a>
       <a id="sidebarVoice" class="viavox-nav-item" data-view="voice" href="/voz" hidden>PANEL DE VOZ</a>
@@ -724,6 +726,11 @@ I'm movin' to the Sun
           </div>
         </header>
         <div id="callPanelContent"></div>
+      </section>
+
+      <!-- AGENTE IA VIEW (Clonación de voz propia + Llamada inteligente) -->
+      <section id="aiAgentView" class="ai-agent-view" aria-labelledby="aiAgentTitle" hidden>
+        <div id="aiAgentContent"></div>
       </section>
 
       <!-- RESERVA DE CONTACTO VIEW (AGENDAS / COTIZACIONES) -->

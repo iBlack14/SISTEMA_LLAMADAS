@@ -1,6 +1,7 @@
 import { refs, setStatus, setBadge, setAckBadge } from '../shared/ui/dom.js';
 import * as WhatsApp from '../features/messaging/whatsapp.js';
 import { apiFetch as fetch, currentUser, bindAccountControls } from '../features/auth/auth-session.js';
+import { initAiAgentPage } from '../features/ai-agent/ai-agent-page.js';
 
 /**
  * createDashboardLifecycle: conserva los contratos y reglas existentes.
@@ -33,6 +34,10 @@ export function createDashboardLifecycle(dashboardState, dashboardActions) {
     dashboardActions.syncAudioButtons();
     dashboardActions.renderCampaignPanel();
     dashboardActions.restoreSavedSession();
+    window.__dashboardState = dashboardState;
+    if (window.location.pathname === "/agente-ia") {
+      initAiAgentPage(dashboardState);
+    }
 
     // Initialize admin message contacts when messages view is shown
     document.addEventListener("panel:view", (e) => {
@@ -40,6 +45,8 @@ export function createDashboardLifecycle(dashboardState, dashboardActions) {
         dashboardActions.initMessageContactsAdmin();
       } else if (e.detail === "calls") {
         loadAdminCallableLists();
+      } else if (e.detail === "aiagent") {
+        initAiAgentPage(dashboardState);
       }
     });
 
