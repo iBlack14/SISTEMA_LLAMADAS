@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import androidx.core.app.NotificationCompat
 import android.os.Build
+import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.InCallService
 import android.telecom.VideoProfile
@@ -189,6 +190,7 @@ class VoipVcInCallService : InCallService() {
         val live = calls.filter { it.state != Call.STATE_DISCONNECTED && it.state != Call.STATE_DISCONNECTING }
         if (live.size != 1) return
         analyzedCall = call
+        val analysisStartedAt = SystemClock.elapsedRealtime()
         Log.i(TAG, "[VOICEMAIL_TEST] outgoing call eligible state=${call.state} shizukuConnected=${VoicemailDetector.isConnected}")
         VoicemailDetector.start { _, resultCode ->
             if (analyzedCall !== call || call.state !in setOf(Call.STATE_ACTIVE, Call.STATE_DIALING) ||
@@ -196,9 +198,11 @@ class VoipVcInCallService : InCallService() {
                     it.state != Call.STATE_DISCONNECTED && it.state != Call.STATE_DISCONNECTING
                 } != 1) return@start
             val number = call.details.handle?.schemeSpecificPart.orEmpty()
-            // Si la llamada ya está activa (descolgada por una persona), un tono no debe colgarla
-            if (call.state == Call.STATE_ACTIVE && resultCode == "tono_ocupado") {
-                Log.i(TAG, "Ignorado tono_ocupado en llamada activa para evitar corte falso")
+            // Give the remote leg a short settling period. After that, a confirmed
+            // repeated busy cadence is terminal even when Telecom reports ACTIVE.
+            if (resultCode == "busy_tone" &&
+                SystemClock.elapsedRealtime() - analysisStartedAt < 5_000L) {
+                Log.i(TAG, "Busy tone detected during initial grace period; keeping call alive")
                 return@start
             }
             // This exact Call object is checked again before requesting the cut.
@@ -206,7 +210,7 @@ class VoipVcInCallService : InCallService() {
                 .putExtra(BridgeService.EXTRA_CALL_STATE, mapCallState(call.state))
                 .putExtra(BridgeService.EXTRA_PHONE_NUMBER, number)
                 .putExtra(BridgeService.EXTRA_CALL_DIRECTION, "outgoing")
-                .putExtra("detected_voicemail", resultCode in setOf("buzon_de_voz", "tono_ocupado"))
+                .putExtra("detected_voicemail", resultCode in setOf("buzon_de_voz", "busy_tone"))
                 .putExtra("detected_announcement", resultCode))
             try {
                 call.disconnect()

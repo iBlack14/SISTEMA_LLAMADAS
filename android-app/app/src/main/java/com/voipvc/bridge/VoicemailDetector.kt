@@ -297,7 +297,9 @@ object VoicemailDetector {
                     }
                     val buffer = ByteArray(1600)
                     val deadline = SystemClock.elapsedRealtime() + 90000
-                    val toneDetector = BusyToneDetector(16000)
+                    val busyToneSeconds = app.getSharedPreferences("voicemail", 0)
+                        .getInt("busy_tone_min_seconds", 5).coerceIn(3, 15)
+                    val toneDetector = BusyToneDetector(16000, busyToneSeconds)
                     say("Escuchando audio remoto para detectar buzón…")
                     voskThread = Thread({
                         try {
@@ -312,7 +314,7 @@ object VoicemailDetector {
                                     say("Tono de ocupado repetido detectado; solicitando corte")
                                     recognizing.set(false)
                                     main.post {
-                                        if (ticket == generation.get() && enabled()) onVoicemail(lastMatch, "tono_ocupado")
+                                        if (ticket == generation.get() && enabled()) onVoicemail(lastMatch, "busy_tone")
                                     }
                                     break
                                 }

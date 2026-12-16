@@ -5,7 +5,10 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Detects repeated North American/Peruvian busy cadence from PCM without storing audio. */
-internal class BusyToneDetector(private val sampleRate: Int) {
+internal class BusyToneDetector(
+    private val sampleRate: Int,
+    private val requiredCycles: Int = 5
+) {
     private val samplesPerWindow = sampleRate / 10 // 100 ms
     private val samples = ShortArray(samplesPerWindow)
     private var filled = 0
@@ -47,7 +50,7 @@ internal class BusyToneDetector(private val sampleRate: Int) {
                 }
                 filled = 0
                 // Exige al menos 5 ciclos confirmados (~5 segundos de tono repetido continuo) antes de cortar
-                if (confirmedCycles >= 5) return true
+                if (confirmedCycles >= requiredCycles) return true
             }
         }
         return false
