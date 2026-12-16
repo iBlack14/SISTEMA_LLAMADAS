@@ -7,6 +7,8 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { collectCallAttempts, mergeAttempt, HISTORY_SCHEMA, writeCallAttempts } from "../services/calls/call-history.js";
 import { phoneKey } from "../services/campaigns/contact-book.js";
 import { detectWorkShift, isCurrentWorkShift } from "../services/campaigns/shift-manager.js";
+
+const MAX_PENDING_SAVE_JOBS = 8;
 import { editBook } from "../services/contacts/edit-book.js";
 
 const parseJson = value => typeof value === "string" ? JSON.parse(value) : value;
@@ -1413,6 +1415,10 @@ this.env = env;
     }
     job.sequence = ++this.saveQueueSequence;
     this.pendingSaveJobs.push(job);
+    while (this.pendingSaveJobs.length > MAX_PENDING_SAVE_JOBS) {
+      const superseded = this.pendingSaveJobs.shift();
+      superseded?.resolve({ committed: false, coalesced: true });
+    }
     this.metrics.queueDepth = this.pendingSaveJobs.length + Number(this.saveRunning);
     if (this.saveQueueTimer) {
       clearTimeout(this.saveQueueTimer);
