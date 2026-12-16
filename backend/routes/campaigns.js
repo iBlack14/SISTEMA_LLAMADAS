@@ -38,8 +38,16 @@ import {
  * Se construye una vez por proceso.
  */
 export function registerCampaigns(runtime, services) {
+const startingCampaigns = new Set();
 runtime.app.post("/api/session/:code/campaign/start", async (req, res) => {
   const code = String(req.params.code || "").toUpperCase().trim();
+  if (startingCampaigns.has(code)) {
+    return res.status(409).json({ ok: false, error: "La campaña ya se está iniciando. Espera unos segundos." });
+  }
+  startingCampaigns.add(code);
+  const releaseStartLock = () => startingCampaigns.delete(code);
+  res.once("finish", releaseStartLock);
+  res.once("close", releaseStartLock);
   let contacts = Array.isArray(req.body?.contacts) ? req.body.contacts : [];
   const sourceLists = Array.isArray(req.body?.sourceLists) ? req.body.sourceLists : [];
   if (req.body?.localBook === true) {

@@ -9,6 +9,7 @@ import { apiFetch as fetch, currentUser, bindAccountControls } from '../auth/aut
  * Se construye una vez por dashboard.
  */
 export function createCampaignController(dashboardState, dashboardActions) {
+let campaignStartInFlight = false;
 function getCampaignContactMap() {
   return new Map((dashboardState.campaignState?.contacts || []).map((contact) => [contact.id, contact]));
 }
@@ -233,6 +234,8 @@ async function saveVoiceAgentConfig(enabled) {
 }
 
 async function startCampaignRun() {
+  if (campaignStartInFlight) return;
+  campaignStartInFlight = true;
   const startButton = refs.campaignStartBtn;
   const originalText = startButton?.textContent || "Iniciar todos";
   if (startButton) {
@@ -289,6 +292,7 @@ async function startCampaignRun() {
   } catch (error) {
     setStatus(`No se pudo cargar la base de contactos: ${error.message || "error de conexión"}. No se inició la campaña.`, true);
   } finally {
+    campaignStartInFlight = false;
     if (startButton) {
       startButton.disabled = false;
       startButton.textContent = originalText;
