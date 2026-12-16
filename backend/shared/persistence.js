@@ -7,8 +7,6 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { collectCallAttempts, mergeAttempt, HISTORY_SCHEMA, writeCallAttempts } from "../services/calls/call-history.js";
 import { phoneKey } from "../services/campaigns/contact-book.js";
 import { detectWorkShift, isCurrentWorkShift } from "../services/campaigns/shift-manager.js";
-
-const MAX_PENDING_SAVE_JOBS = 8;
 import { editBook } from "../services/contacts/edit-book.js";
 
 const parseJson = value => typeof value === "string" ? JSON.parse(value) : value;
@@ -1409,16 +1407,33 @@ this.env = env;
     return cleaned;
   }
 
-  enqueueSaveJob(job, priority = false) {
+  enqueueSaveJob(job) {
     if (!this.saveRunning && this.pendingSaveJobs.length === 0) {
       this.saveChain = new Promise(resolve => { this.resolveSaveQueueIdle = resolve; });
     }
     job.sequence = ++this.saveQueueSequence;
-    this.pendingSaveJobs.push(job);
-    while (this.pendingSaveJobs.length > MAX_PENDING_SAVE_JOBS) {
-      const superseded = this.pendingSaveJobs.shift();
-      superseded?.resolve({ committed: false, coalesced: true });
+    // Only keep lightweight references while a save is running. Building the
+    // full snapshot happens once in drainSaveQueue() from the live session map,
+    // so bursts of phone events on the same workspace collapse into a single
+    // snapshot instead of retaining one multi-megabyte copy per event.
+    const existing = this.pendingSaveJobs.find(pending => pending.sessionsMap === job.sessionsMap);
+    if (existing) {
+      existing.waiters.push(...job.waiters);
+      existing.jobs += job.jobs;
+      existing.queuedAt = Math.min(existing.queuedAt, job.queuedAt);
+      if (job.priority) existing.priority = true;
+      if (job.changedCodes === null) existing.changedCodes = null;
+      else if (existing.changedCodes !== null) {
+        const merged = new Set(existing.changedCodes);
+        for (const code of job.changedCodes) merged.add(code);
+        existing.changedCodes = [...merged];
+      }
+      job.waiters = [];
+      job.sessionsMap = null;
+    } else {
+      this.pendingSaveJobs.push(job);
     }
+    const pending = existing || job;
     this.metrics.queueDepth = this.pendingSaveJobs.length + Number(this.saveRunning);
     if (this.saveQueueTimer) {
       clearTimeout(this.saveQueueTimer);
@@ -1427,45 +1442,38 @@ this.env = env;
     this.saveQueueTimer = setTimeout(() => {
       this.saveQueueTimer = null;
       void this.drainSaveQueue();
-    }, priority ? 0 : 10);
+    }, pending.priority ? 0 : 10);
     return job.promise;
   }
 
   async drainSaveQueue() {
     if (this.saveRunning || !this.pendingSaveJobs.length) return;
     this.saveRunning = true;
-    const jobs = this.pendingSaveJobs.splice(0).sort((a, b) => a.sequence - b.sequence);
+    const jobs = this.pendingSaveJobs.splice(0);
     this.metrics.queueDepth = this.pendingSaveJobs.length + 1;
-    const snapshot = {};
-    const metricMaps = ["snapshotJson", "sessionEntities", "preservedEntityTypes", "shiftHistorySources", "reportArchiveSigs",
-      "shiftUnfinishedContacts", "shiftHistoryIds", "shiftHistoryChanged", "callAttempts", "contactBooks", "contactBookRevisions"];
-    const metrics = Object.fromEntries(metricMaps.map(key => [key, {}]));
-    const changedCodes = new Set();
-    let saveAllSessions = false;
-    let snapshotBuildMs = 0;
-    for (const job of jobs) {
-      Object.assign(snapshot, job.snapshot);
-      if (job.changedCodes === null) saveAllSessions = true;
-      else for (const code of job.changedCodes) changedCodes.add(code);
-      for (const key of metricMaps) Object.assign(metrics[key], job.metrics[key]);
-      snapshotBuildMs += job.metrics.snapshotBuildMs || 0;
-    }
-    metrics.snapshotBytes = Object.values(metrics.snapshotJson).reduce((sum, value) => sum + Buffer.byteLength(value), 0);
-    metrics.snapshotBuildMs = snapshotBuildMs;
-    metrics.queueWaitMs = Date.now() - jobs[0].queuedAt;
-    metrics.coalescedSaves = jobs.length;
-    this.recordMetric("queueWait", metrics.queueWaitMs);
-    this.recordMetric("snapshotBuild", snapshotBuildMs);
     try {
-      const result = await this.saveNow(snapshot, saveAllSessions ? null : [...changedCodes], metrics);
       for (const job of jobs) {
-        try { job.onSuccess(); job.resolve(result); }
-        catch (error) { job.reject(error); }
-      }
-    } catch (error) {
-      for (const job of jobs) {
-        job.onFailure(error);
-        job.reject(error);
+        const built = this.buildSnapshot(job.sessionsMap, job.changedCodes);
+        const metrics = built.metrics;
+        metrics.queueWaitMs = Date.now() - job.queuedAt;
+        metrics.coalescedSaves = job.jobs;
+        this.recordMetric("queueWait", metrics.queueWaitMs);
+        this.recordMetric("snapshotBuild", metrics.snapshotBuildMs);
+        try {
+          const result = await this.saveNow(built.snapshot, built.changedCodes, metrics);
+          this.storageFailed = false;
+          this.lastError = "";
+          try { built.onSuccess(); } catch (error) { console.error("[PERSISTENCE] post-save cleanup failed:", error.message || error); }
+          for (const waiter of job.waiters) {
+            try { waiter.resolve(result); } catch (error) { console.error("[PERSISTENCE] save waiter failed:", error.message || error); }
+          }
+        } catch (error) {
+          this.storageFailed = true;
+          this.lastError = error.code || "STORAGE_WRITE_FAILED";
+          for (const waiter of job.waiters) {
+            try { waiter.reject(error); } catch {}
+          }
+        }
       }
     } finally {
       this.saveRunning = false;
@@ -1483,8 +1491,7 @@ this.env = env;
     }
   }
 
-  save(sessionsMap, changedCodes = null, options = {}) {
-    // Capture immediately, before another reset/delete can mutate the live Map.
+  buildSnapshot(sessionsMap, changedCodes = null) {
     const snapshotStartedAt = Date.now();
     const snapshot = {};
     const snapshotJson = {};
@@ -1556,7 +1563,6 @@ this.env = env;
     const dirtyVersions = new Map(Object.keys(snapshot)
       .filter(code => this.dirtySessions.has(code))
       .map(code => [code, this.dirtySessionVersions.get(code) || 0]));
-    const queuedAt = Date.now();
     const metrics = {
       snapshotJson,
       sessionEntities,
@@ -1572,14 +1578,11 @@ this.env = env;
       snapshotBytes,
       snapshotBuildMs
     };
-    let resolve;
-    let reject;
-    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-    return this.enqueueSaveJob({
-      snapshot, changedCodes: changedCodes ? [...changedCodes] : null, metrics, queuedAt, promise, resolve, reject,
+    return {
+      snapshot,
+      changedCodes: changedCodes ? [...new Set(changedCodes)] : null,
+      metrics,
       onSuccess: () => {
-        this.storageFailed = false;
-        this.lastError = "";
         for (const [code, book] of Object.entries(contactBooks)) {
           this.normalizedContactBooks.add(code);
           this.contactBookCache.set(code, book);
@@ -1590,12 +1593,23 @@ this.env = env;
         for (const [code, version] of dirtyVersions) {
           if (this.dirtySessionVersions.get(code) === version) this.dirtySessions.delete(code);
         }
-      },
-      onFailure: error => {
-        this.storageFailed = true;
-        this.lastError = error.code || "STORAGE_WRITE_FAILED";
       }
-    }, Boolean(options.priority));
+    };
+  }
+
+  save(sessionsMap, changedCodes = null, options = {}) {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return this.enqueueSaveJob({
+      sessionsMap,
+      changedCodes: changedCodes ? [...new Set(changedCodes)] : null,
+      priority: Boolean(options.priority),
+      queuedAt: Date.now(),
+      jobs: 1,
+      waiters: [{ resolve, reject }],
+      promise
+    });
   }
 
   markSessionDirty(code) {
@@ -1688,7 +1702,7 @@ this.env = env;
             if (!currentKeysByType.has(row.type)) currentKeysByType.set(row.type, new Set());
             currentKeysByType.get(row.type).add(key);
             const serialized = JSON.stringify(row.value);
-            const cached = JSON.stringify([row.position,row.value]);
+            const cached = `[${JSON.stringify(Number(row.position))},${serialized}]`;
             if (this.sessionEntityCache.get(key) === cached) continue;
             changedRows.push([code,row.type,row.id,row.position,serialized]);
             entityCacheChanges.set(key,cached);

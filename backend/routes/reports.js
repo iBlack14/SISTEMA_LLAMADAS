@@ -34,7 +34,34 @@ import {
  */
 export function registerReports(runtime, services) {
 // Cache breve por consulta: repetir la misma búsqueda no vuelve a hidratar reportes.
+// Guarda el JSON serializado y con límite de bytes para que varias vistas de
+// administrador con miles de contactos no consuman el heap del proceso.
 const reportsCache = new Map();
+const REPORTS_CACHE_MAX_ENTRIES = 6;
+const REPORTS_CACHE_MAX_ENTRY_BYTES = 8 * 1024 * 1024;
+const REPORTS_CACHE_MAX_TOTAL_BYTES = 24 * 1024 * 1024;
+let reportsCacheBytes = 0;
+function deleteReportsCacheEntry(key) {
+  const entry = reportsCache.get(key);
+  if (!entry) return;
+  reportsCache.delete(key);
+  reportsCacheBytes -= entry.bytes;
+}
+function cacheReportsPayload(key, payload) {
+  deleteReportsCacheEntry(key);
+  const bytes = Buffer.byteLength(payload);
+  if (bytes > REPORTS_CACHE_MAX_ENTRY_BYTES) return;
+  const now = Date.now();
+  for (const [cachedKey, entry] of reportsCache) {
+    if (now - entry.at >= 120000) deleteReportsCacheEntry(cachedKey);
+  }
+  while (reportsCache.size && (reportsCache.size >= REPORTS_CACHE_MAX_ENTRIES ||
+      reportsCacheBytes + bytes > REPORTS_CACHE_MAX_TOTAL_BYTES)) {
+    deleteReportsCacheEntry(reportsCache.keys().next().value);
+  }
+  reportsCache.set(key, { at: now, payload, bytes });
+  reportsCacheBytes += bytes;
+}
 // Se registra antes de las rutas de reportes: la compresión global de estáticos
 // se instala después y no alcanza a estas respuestas JSON grandes.
 runtime.app.use(
@@ -193,7 +220,7 @@ runtime.app.get("/api/reports/all", runtime.auth.requireAdmin, async (req, res) 
     if (cached && Date.now() - cached.at < cacheTtl) {
       res.setHeader("X-Report-Cache", "hit");
       res.setHeader("Server-Timing", "cache;dur=0");
-      return res.json(cached.body);
+      return res.type("application/json").send(cached.payload);
     }
     const matchesRange = record => {
       const value = String(record?.date || "");
@@ -262,9 +289,9 @@ runtime.app.get("/api/reports/all", runtime.auth.requireAdmin, async (req, res) 
     const totalMs = performance.now() - requestStartedAt;
     res.setHeader("Server-Timing", `users;dur=${usersQueryMs.toFixed(1)}, reports;dur=${reportBuildMs.toFixed(1)}, total;dur=${totalMs.toFixed(1)}`);
     const body = { ok: true, reports, users: users.map(user => ({ id: String(user.id), username: user.username })), storage: runtime.persistence.status() };
-    if (reportsCache.size > 24) reportsCache.clear();
-    reportsCache.set(cacheKey, { at: Date.now(), body });
-    return res.json(body);
+    const payload = JSON.stringify(body);
+    cacheReportsPayload(cacheKey, payload);
+    return res.type("application/json").send(payload);
   } catch (error) {
     console.error("[REPORTS] /api/reports/all failed:", error.code || error.message);
     return res.status(503).json({ ok: false, error: "No se pudieron cargar los reportes de todos los usuarios." });
