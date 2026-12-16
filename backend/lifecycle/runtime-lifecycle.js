@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { runtimeIdentity, runtimeLockName, probeRuntime, waitForRuntime } from "../services/workspace/runtime-instance.js";
 import { startRecordingRetention } from "../services/calls/call-recordings.js";
 import { detectWorkShift, isCurrentWorkShift } from "../services/campaigns/shift-manager.js";
@@ -25,6 +26,11 @@ import {
   switchWorkerList
 } from "../services/campaigns/campaign-manager.js";
 
+const RETRYABLE_MYSQL_STARTUP_ERRORS = new Set([
+  "EAI_AGAIN", "ENOTFOUND", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT",
+  "EHOSTUNREACH", "ENETUNREACH", "PROTOCOL_CONNECTION_LOST", "ER_SERVER_SHUTDOWN"
+]);
+
 /**
  * createRuntimeLifecycle: conserva los contratos y reglas existentes.
  * Dependencias: runtime.alreadyRunning, runtime.auth, runtime.easypanel, runtime.historyGate, runtime.instanceIdentity, runtime.instancePort, runtime.network, runtime.persistence, runtime.server, runtime.sessions, runtime.shuttingDown, runtime.workspaces, services.normalizeSessionShape.
@@ -44,7 +50,17 @@ async function bootstrap() {
   if (running === "same") { runtime.alreadyRunning(); process.exit(0); }
   if (running === "other") throw new Error(`El puerto ${runtime.instancePort} está ocupado por otro servicio. No se cerró ningún proceso.`);
   stepStartedAt = Date.now();
-  if (!await runtime.persistence.initDb()) throw new Error("No se pudo conectar a MySQL. Verifica el servicio MySQL y las variables DB_*.");
+  const dbRetryUntil = stepStartedAt + 30000;
+  while (!await runtime.persistence.initDb()) {
+    const { lastError } = runtime.persistence.status();
+    const remainingMs = dbRetryUntil - Date.now();
+    if (!RETRYABLE_MYSQL_STARTUP_ERRORS.has(lastError) || remainingMs <= 0) {
+      throw new Error(`No se pudo conectar a MySQL (${lastError || "DB_CONFIG_MISSING"}). Verifica el servicio MySQL y las variables DB_*.`);
+    }
+    const retryDelayMs = Math.min(2000, remainingMs);
+    console.warn(`[BOOT] MySQL temporalmente inaccesible (${lastError}). Reintento en ${retryDelayMs} ms.`);
+    await delay(retryDelayMs);
+  }
   bootStep("Conexión y esquema MySQL listos", stepStartedAt);
   // Operational state is kept in memory: never run two writers on this database.
   stepStartedAt = Date.now();
