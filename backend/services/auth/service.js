@@ -60,7 +60,17 @@ export class AuthService {
     await this.pool.query("INSERT IGNORE INTO auth_session_access(user_id,session_code) VALUES (?,?)", [user.id, code]);
   }
 
-  validOrigin(req) { return this.origins.has(req.headers.origin); }
+  validOrigin(req) {
+    const origin = String(req.headers.origin || "").trim();
+    if (origin) return this.origins.has(origin);
+
+    // Algunos navegadores/proxies omiten Origin incluso en un POST same-origin.
+    // En ese caso usamos el origen del Referer, sin aceptar rutas ni dominios externos.
+    const referer = String(req.headers.referer || "").trim();
+    if (!referer) return false;
+    try { return this.origins.has(new URL(referer).origin); }
+    catch { return false; }
+  }
 
   cookie(res, token, maxAge = lifetimeMs) {
     res.cookie(cookieName, token, { httpOnly: true, sameSite: "lax", secure: this.secure,
