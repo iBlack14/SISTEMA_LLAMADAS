@@ -134,7 +134,7 @@ function getAndroidApiBaseUrl(req) {
 
   if (reqBase) return reqBase;
 
-  return "https://lm.viacomunicativa.com";
+  return "https://llamadas3.vitorinocasas.com";
 }
 
 function getWebBaseUrl(req) {
@@ -148,7 +148,7 @@ function getWebBaseUrl(req) {
 
   if (reqBase) return reqBase;
 
-  return "https://llamada.viacomunicativa.com";
+  return "https://llamadas3.vitorinocasas.com";
 }
 
 function getPairingLink(req, code, token) {

@@ -10,7 +10,7 @@ export function createServerSetup() {
 const app = express();
 app.set("trust proxy", process.env.TRUST_PROXY === "1" ? 1 : false);
 const server = http.createServer(app);
-const CORS_ORIGIN = process.env.CORS_ORIGIN || "https://llamada.viacomunicativa.com,https://lm.viacomunicativa.com,http://localhost:3000";
+const CORS_ORIGIN = process.env.CORS_ORIGIN || "https://llamadas3.vitorinocasas.com,http://localhost:3000";
 const corsOptions = {
   origin: CORS_ORIGIN === "*" ? true : CORS_ORIGIN.split(",").map(s => s.trim()).filter(Boolean),
   methods: ["GET", "POST", "OPTIONS"],

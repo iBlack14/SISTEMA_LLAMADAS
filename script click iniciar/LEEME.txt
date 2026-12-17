@@ -4,7 +4,7 @@ EJECUCIÓN AUTOMÁTICA (recomendada):
 1. Instala la extensión Tampermonkey en tu navegador.
 2. Abre el panel de Tampermonkey y crea un userscript nuevo.
 3. Reemplaza su contenido con el archivo auto-iniciar.user.js y guarda.
-4. Abre o recarga https://llamadas1-llamadas.tvxk4m.easypanel.host/llamadas.
+4. Abre o recarga https://llamadas3.vitorinocasas.com/llamadas.
    Tampermonkey lo ejecutará automáticamente solo en esa dirección.
 
 EJECUCIÓN MANUAL ALTERNATIVA:

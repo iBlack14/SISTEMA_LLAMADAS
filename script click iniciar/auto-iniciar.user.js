@@ -3,7 +3,7 @@
 // @namespace    local.voipvc.auto-iniciar
 // @version      1.0.0
 // @description  Espera 3 segundos y pulsa Iniciar si un equipo se detiene solo.
-// @match        https://llamadas1-llamadas.tvxk4m.easypanel.host/llamadas*
+// @match        https://llamadas3.vitorinocasas.com/llamadas*
 // @run-at       document-idle
 // @noframes
 // @grant        none
