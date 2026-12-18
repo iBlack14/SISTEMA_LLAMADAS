@@ -38,6 +38,8 @@ const RETRYABLE_MYSQL_STARTUP_ERRORS = new Set([
  */
 export function createRuntimeLifecycle(runtime, services) {
 let recordingRetentionTimer;
+let runtimeLockConnection = null;
+let runtimeLockNameValue = "";
 async function bootstrap() {
   const bootStartedAt = Date.now();
   const bootStep = (name, startedAt = Date.now()) => {
@@ -85,6 +87,8 @@ async function bootstrap() {
     if (await waitForRuntime(runtime.instancePort, runtime.instanceIdentity) === "same") { runtime.alreadyRunning(); process.exit(0); }
     throw new Error(`No se pudo obtener el bloqueo exclusivo de MySQL para ${process.env.DB_HOST}:${process.env.DB_PORT || 3306}/${process.env.DB_NAME}. Otra instancia sigue escribiendo en esa base; se evitó iniciar un segundo escritor.`);
   }
+  runtimeLockConnection = runtimeLock;
+  runtimeLockNameValue = lockName;
   // MySQL releases this dedicated connection's lock when the process exits.
   stepStartedAt = Date.now();
   runtime.sessions = await runtime.persistence.load();
@@ -108,6 +112,7 @@ async function bootstrap() {
   // Socket IDs and live calls cannot survive a backend restart. Return every
   // interrupted assignment to the retry queue so campaigns never stay stuck.
   const workShift = detectWorkShift();
+  let hadInterruptedAssignments = false;
   for (const [code, loadedSession] of runtime.sessions.entries()) {
     const session = services.normalizeSessionShape(loadedSession);
     runtime.sessions.set(code, session);
@@ -116,7 +121,9 @@ async function bootstrap() {
         && isCurrentWorkShift(session, workShift) && campaign.contacts.length) {
       await services.ensureContactBook(code);
     }
-    for (const workerId of Object.keys(campaign.assignments || {})) {
+    const activeWorkers = Object.keys(campaign.assignments || {});
+    if (activeWorkers.length > 0) hadInterruptedAssignments = true;
+    for (const workerId of activeWorkers) {
       skipActiveContact(session, workerId);
     }
     session.callState = "idle";
@@ -125,13 +132,6 @@ async function bootstrap() {
   // Bound every active call: a device that never reports a terminal state is
   // force-finalized and released instead of blocking its worker forever.
   services.startCallWatchdog?.();
-  // MySQL is the sole session/history store; file backups are optional exports.
-  // Only save if there are sessions with pending changes to avoid unnecessary binlog writes.
-  if (runtime.sessions.size > 0) {
-    stepStartedAt = Date.now();
-    await runtime.persistence.save(runtime.sessions);
-    bootStep("Guardado inicial de sesiones", stepStartedAt);
-  }
   runtime.persistence.startBackups();
   recordingRetentionTimer = startRecordingRetention(runtime.persistence.pool);
   runtime.network.start();
@@ -148,7 +148,27 @@ async function bootstrap() {
   runtime.server.listen(port, host, () => {
     bootStep(`Servidor escuchando en ${host}:${port}; arranque total ${Date.now() - bootStartedAt} ms`, bootStartedAt);
     console.log(`[ARRANQUE] API y llamadas escuchando en ${host}:${port}`);
+    // Persistir en segundo plano solo si se liberaron asignaciones interrumpidas,
+    // sin bloquear la apertura del puerto 3000 ni provocar 502 Bad Gateway en EasyPanel.
+    if (runtime.sessions.size > 0 && hadInterruptedAssignments) {
+      const saveStartedAt = Date.now();
+      runtime.persistence.save(runtime.sessions)
+        .then(() => bootStep("Guardado inicial de sesiones (segundo plano)", saveStartedAt))
+        .catch(error => console.error("[BOOT] Error en guardado inicial en segundo plano:", error));
+    }
   });
+}
+
+async function releaseRuntimeLock() {
+  const conn = runtimeLockConnection;
+  runtimeLockConnection = null;
+  if (!conn) return;
+  try {
+    if (runtimeLockNameValue) {
+      await Promise.race([conn.query("SELECT RELEASE_LOCK(?)", [runtimeLockNameValue]), delay(1500)]);
+    }
+  } catch { /* ignore */ }
+  try { conn.destroy(); } catch { /* ignore */ }
 }
 
 async function gracefulShutdown(signal) {
@@ -157,10 +177,12 @@ async function gracefulShutdown(signal) {
   clearInterval(recordingRetentionTimer);
   services.stopCallWatchdog?.();
   console.log(`[SHUTDOWN] ${signal}: guardando sesiones...`);
-  try { await runtime.persistence.save(runtime.sessions); }
-  catch (error) { console.error("No se pudieron guardar las sesiones al cerrar:", error); }
+  try {
+    await Promise.race([runtime.persistence.save(runtime.sessions), delay(6000)]);
+  } catch (error) { console.error("No se pudieron guardar las sesiones al cerrar:", error); }
+  await releaseRuntimeLock();
   runtime.server.close(() => process.exit(0));
-  setTimeout(() => process.exit(1), 10000).unref();
+  setTimeout(() => process.exit(1), 4000).unref();
 }
 return { bootstrap, gracefulShutdown };
 }
