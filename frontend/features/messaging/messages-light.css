@@ -89,4 +89,13 @@ body:has(#messagesView:not([hidden])) #statusText { color: #796c81 !important; }
 }
 #messagesView .add-manual-contact-btn:hover { filter: brightness(1.06); }
 #messagesView .delete-all-message-contacts-btn { background: #fff !important; border-color: #e2b8d8 !important; color: #b51b89 !important; }
+#messagesView .export-message-contacts-btn {
+  background: linear-gradient(135deg, #15803d 0%, #16a34a 100%) !important;
+  box-shadow: 0 4px 14px rgba(21, 128, 61, 0.2) !important;
+}
+#messagesView .export-message-contacts-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  filter: none;
+}
 #messagesView :is(button, select):focus-visible { outline: 3px solid #c08ad1; outline-offset: 3px; }

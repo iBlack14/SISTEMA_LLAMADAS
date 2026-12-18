@@ -1,6 +1,7 @@
-import { openContactSendModal, openDirectMessageModal } from './message-templates.js?v=20261125-direct-number1';
+import { openContactSendModal, openDirectMessageModal, showToast } from './message-templates.js?v=20261125-direct-number1';
 import { getSendStatus, sendStatusKey, clearSendStatus, MESSAGE_SEND_STATUS_EVENT } from './message-send-status.js';
 import { apiFetch, currentUser } from '../auth/auth-session.js';
+import { loadBrowserLibrary } from '../../shared/utils/browser-libraries.js';
 
 let initialized = false;
 let users = [];
@@ -170,6 +171,16 @@ export function createMessageContacts(dashboardState, dashboardActions) {
       (!selectedShift || contactShift(contact).key === selectedShift)
     );
     const deleteAllButton = $("deleteAllMessageContactsBtn");
+    const exportExcelButton = $("exportMessageContactsExcelBtn");
+    const syncExportButton = () => {
+      if (!exportExcelButton) return;
+      const hasRows = dashboardState.messageContacts.length > 0;
+      exportExcelButton.disabled = !hasRows;
+      exportExcelButton.title = hasRows
+        ? `Exportar ${dashboardState.messageContacts.length} contacto(s) a Excel (.xlsx)`
+        : "No hay contactos para exportar";
+    };
+    syncExportButton();
     const syncDeleteAllButton = () => {
       if (!deleteAllButton) return;
       const allOwnContactsSent = ownContacts.length > 0 && ownContacts.every(contact => getSendStatus(contact.phone)?.status === "sent");
@@ -339,6 +350,42 @@ export function createMessageContacts(dashboardState, dashboardActions) {
   }
 
   const addBtn = $("addManualContactBtn");
+  const exportExcelBtn = $("exportMessageContactsExcelBtn");
+  if (exportExcelBtn) {
+    exportExcelBtn.addEventListener("click", async () => {
+      const contactsToExport = Array.isArray(dashboardState.messageContacts) ? dashboardState.messageContacts : [];
+      if (!contactsToExport.length) return;
+      const originalHtml = exportExcelBtn.innerHTML;
+      exportExcelBtn.disabled = true;
+      try {
+        const XLSX = await loadBrowserLibrary("xlsx");
+        const rows = contactsToExport.map(contact => {
+          const phone = String(contact.phone || "").replace(/\D/g, "") || String(contact.phone || "").trim();
+          const name = String(contact.name || "").trim() || phone;
+          return {
+            Nombre: name,
+            "Número": phone
+          };
+        });
+        const worksheet = XLSX.utils.json_to_sheet(rows, { header: ["Nombre", "Número"] });
+        worksheet["!cols"] = [{ wch: 36 }, { wch: 18 }];
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, "Contactos");
+        const dayValue = $("messageContactsDay")?.value;
+        const dateSuffix = dayValue && dayValue !== "unknown"
+          ? dayValue
+          : new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+        XLSX.writeFile(workbook, `contactos-mensajes-${dateSuffix}.xlsx`);
+        showToast(`Excel exportado (${rows.length} contacto${rows.length === 1 ? "" : "s"}).`, "success");
+      } catch (error) {
+        console.error("[MESSAGE_CONTACTS] Error exporting Excel:", error);
+        showToast(error?.message || "No se pudo exportar el archivo Excel.", "error");
+      } finally {
+        exportExcelBtn.innerHTML = originalHtml;
+        exportExcelBtn.disabled = !(dashboardState.messageContacts?.length > 0);
+      }
+    });
+  }
   $("sendDirectMessageBtn")?.addEventListener("click", () => openDirectMessageModal());
   if (addBtn) {
     addBtn.onclick = async () => {
